@@ -15,6 +15,47 @@ if (file_exists('functions.php')) {
 } else {
     function registrarLog($pdo, $acao, $modulo) { return true; }
 }
+if (!function_exists('gerar_csrf_token')) {
+    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
+    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
+}
+
+// Password de segurança (comparação segura)
+function orcPassOk($pdo, $pass) {
+    $st = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave = 'password_apagar' LIMIT 1"); $st->execute();
+    $cfg = (string)$st->fetchColumn();
+    return (string)$pass !== '' && $cfg !== '' && hash_equals($cfg, (string)$pass);
+}
+
+// Nunca perder dados: cópia completa do orçamento antes de o apagar
+// (CREATE TABLE fora de transações: no MySQL faz commit implícito)
+function orcArquivar($pdo, $id) {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS orcamentos_arquivo (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        id_orcamento INT NOT NULL,
+        numero_orcamento VARCHAR(30) NULL,
+        dados_json LONGTEXT NOT NULL,
+        itens_json LONGTEXT NULL,
+        extras_json LONGTEXT NULL,
+        arquivado_por INT NULL,
+        arquivado_em DATETIME NOT NULL,
+        INDEX (id_orcamento)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $st = $pdo->prepare("SELECT * FROM orcamentos WHERE id = ?"); $st->execute([$id]);
+    $orc = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$orc) throw new Exception('O orçamento já não existe.');
+    $ler = function ($sql) use ($pdo, $id) { try { $q = $pdo->prepare($sql); $q->execute([$id]); return $q->fetchAll(PDO::FETCH_ASSOC); } catch (Exception $e) { return []; } };
+    $extras = [
+        'observacoes' => $ler("SELECT * FROM orcamento_observacoes WHERE orcamento_id = ?"),
+        'inclui' => $ler("SELECT * FROM orcamento_inclui WHERE orcamento_id = ?"),
+        'nao_inclui' => $ler("SELECT * FROM orcamento_nao_inclui WHERE orcamento_id = ?"),
+        'planeamento' => $ler("SELECT * FROM planeamento_linhas WHERE orcamento_id = ?"),
+        'obras' => $ler("SELECT * FROM obras WHERE id_orcamento = ?"),
+    ];
+    $jf = JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
+    $pdo->prepare("INSERT INTO orcamentos_arquivo (id_orcamento, numero_orcamento, dados_json, itens_json, extras_json, arquivado_por, arquivado_em) VALUES (?, ?, ?, ?, ?, ?, NOW())")
+        ->execute([$id, $orc['numero_orcamento'], json_encode($orc, $jf), json_encode($ler("SELECT * FROM orcamento_itens WHERE orcamento_id = ?"), $jf), json_encode($extras, $jf), (int)($_SESSION['user_id'] ?? 0)]);
+}
 
 $perfil_user = $_SESSION['perfil'] ?? '';
 $is_admin = in_array($perfil_user, ['admin', 'administrativo']);
@@ -41,6 +82,14 @@ if (isset($_GET['editado'])) {
     $tipo_mensagem = "sucesso";
 }
 
+// REGRA DE OURO 7: todos os formulários POST trazem o csrf_token (sem token válido, nada é feito)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validar_csrf_token($_POST['csrf_token'] ?? '')) {
+    $mensagem = "A sessão expirou ou o pedido não é válido. Atualize a página e tente de novo.";
+    $tipo_mensagem = "erro";
+    $_POST = [];
+}
+$csrf = gerar_csrf_token();
+
 // --- LÓGICA DE PRIVACIDADE FINANCEIRA ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_desbloquear_financeiro'])) {
     $pass_introduzida = $_POST['pass_privacidade'] ?? '';
@@ -48,7 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_desbloquear_finan
     $stmt_pass->execute();
     $pass_config = $stmt_pass->fetchColumn();
 
-    if ($pass_introduzida === $pass_config && !empty($pass_introduzida)) {
+    if (orcPassOk($pdo, $pass_introduzida)) {
         $_SESSION['financeiro_desbloqueado'] = true;
     } else {
         $mensagem = "Password incorreta. Não foi possível desbloquear os dados.";
@@ -79,11 +128,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_confirmar_apagar'
         $stmt_pass->execute();
         $pass_config = $stmt_pass->fetchColumn();
 
-        if ($pass_introduzida !== $pass_config || empty($pass_introduzida)) {
+        if (!orcPassOk($pdo, $pass_introduzida)) {
             $mensagem = "Password de segurança incorreta.";
             $tipo_mensagem = "erro";
         } else {
             try {
+                orcArquivar($pdo, (int)$id_orcamento);
                 $pdo->beginTransaction();
 
                 $stmt_del_itens = $pdo->prepare("DELETE FROM orcamento_itens WHERE orcamento_id = :id");
@@ -118,7 +168,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_confirmar_apagar'
 
                 $pdo->commit();
                 registrarLog($pdo, "Apagou Orçamento ID: $id_orcamento", "Orçamentos");
-                $mensagem = "Orçamento removido com sucesso.";
+                $mensagem = "Orçamento removido. Fica guardada uma cópia no arquivo.";
                 $tipo_mensagem = "sucesso";
             } catch (Exception $e) {
                 if ($pdo->inTransaction()) $pdo->rollBack();
@@ -138,7 +188,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_confirmar_duplica
     $stmt_pass->execute();
     $pass_config = $stmt_pass->fetchColumn();
 
-    if ($pass_introduzida !== $pass_config || empty($pass_introduzida)) {
+    if (!orcPassOk($pdo, $pass_introduzida)) {
         $mensagem = "Password de segurança incorreta.";
         $tipo_mensagem = "erro";
     } else {
@@ -157,10 +207,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_confirmar_duplica
             $stmt_ref = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
             $ultima_ref = $stmt_ref->fetchColumn();
 
+            // REGRA DE OURO 6: numerador global AA + sequência, mínimo AA0100
+            $minimo_ano = (int)($ano_atual_curto . "0100");
             if ($ultima_ref && substr($ultima_ref, 0, 2) === $ano_atual_curto) {
-                $novo_numero = (string)((int)$ultima_ref + 1);
+                $novo_numero = (string)max((int)$ultima_ref + 1, $minimo_ano);
             } else {
-                $novo_numero = $ano_atual_curto . "0001";
+                $novo_numero = (string)$minimo_ano;
+            }
+            // Nunca repetir um número já usado (orçamentos ou obras), mesmo que o contador esteja atrasado
+            $st_usado = $pdo->prepare("SELECT (SELECT COUNT(*) FROM orcamentos WHERE numero_orcamento = ?) + (SELECT COUNT(*) FROM obras WHERE referencia_obra = ?)");
+            for ($tent = 0; $tent < 1000; $tent++) {
+                $st_usado->execute([$novo_numero, $novo_numero]);
+                if ((int)$st_usado->fetchColumn() === 0) break;
+                $novo_numero = (string)((int)$novo_numero + 1);
             }
 
             // 3. Inserir Novo Orçamento (Com nova data e estado Rascunho)
@@ -279,6 +338,15 @@ try {
     die("Erro Crítico na Base de Dados: " . htmlspecialchars($e->getMessage()));
 }
 
+// Clientes com orçamentos (para o filtro), por ordem alfabética, com o número de orçamentos
+$clientes_filtro = [];
+foreach ($orcamentos as $oc) {
+    $cid = (int)($oc['id_cliente'] ?? 0);
+    if (!isset($clientes_filtro[$cid])) $clientes_filtro[$cid] = ['nome' => trim((string)($oc['nome_cliente'] ?? '')) ?: 'Sem cliente', 'n' => 0];
+    $clientes_filtro[$cid]['n']++;
+}
+uasort($clientes_filtro, fn($a, $b) => strnatcasecmp($a['nome'], $b['nome']));
+
 // Orçamentos complementares: número do orçamento de origem e nº de complementares de cada um
 $num_por_id = [];
 $n_complementares = [];
@@ -327,6 +395,9 @@ $tipos_pdf_orcamento = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Orçamentos - Gestão MAB</title>
+    <!-- REGRA DE OURO 8: ícone MAB no separador -->
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         body { font-family: system-ui, -apple-system, sans-serif; background-color: #f7f9fc; margin: 0; color: #333; padding-bottom: 50px; }
@@ -360,7 +431,25 @@ $tipos_pdf_orcamento = [
         .dropdown-content { display: none; position: absolute; right: 0; top: 100%; margin-top: 5px; background: #fff; min-width: 180px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); border-radius: 8px; overflow: hidden; border: 1px solid #f1f2f6; z-index:200;}
         .dropdown-content a { color: #576574; padding: 12px 20px; text-decoration: none; display: block; font-size: 14px; }
         .dropdown-content a:hover { background: #fdf2f2; color: #f39c12; }
-        .user-menu:hover .dropdown-content { display: block; }
+        .user-menu.aberto .dropdown-content { display: block; }
+        @media (hover: hover) { .user-menu:hover .dropdown-content { display: block; } }
+        .topbar-right { display: flex; align-items: center; gap: 12px; }
+        .btn-voltar { width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 1px solid #e8ecf1; color: #576574; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-size: 16px; transition: all 0.2s ease; box-shadow: 0 2px 6px rgba(0,0,0,0.04); flex-shrink: 0; }
+        .btn-voltar:hover { background: #eef2f6; color: #34495e; transform: translateX(-2px); }
+
+        /* Pesquisa e filtro por cliente */
+        .pesquisa-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: -5px 0 15px; }
+        .pesq-box { position: relative; flex: 1 1 280px; }
+        .pesq-box i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #95a5a6; pointer-events: none; }
+        .pesq-box input, .pesquisa-bar select { width: 100%; padding: 10px 14px; border: 1px solid #dcdde1; border-radius: 30px; font-size: 14px; outline: none; background: #fff; color: #2c3e50; font-family: inherit; }
+        .pesq-box input { padding-left: 38px; }
+        .pesquisa-bar select { flex: 0 1 300px; width: auto; min-width: 0; cursor: pointer; }
+        .pesquisa-bar select.ativo, .pesq-box input.ativo { border-color: #f39c12; box-shadow: 0 0 0 3px rgba(243,156,18,0.12); }
+        .pesq-box input:focus, .pesquisa-bar select:focus { border-color: #f39c12; }
+        .btn-limpar-filtros { border: none; background: #f1f2f6; color: #576574; border-radius: 30px; padding: 10px 14px; font-weight: 600; cursor: pointer; display: none; }
+        .btn-limpar-filtros.show { display: inline-block; }
+        #contagemOrc { font-size: 13px; color: #7f8c8d; font-weight: 600; white-space: nowrap; }
+        @media (max-width: 768px) { .pesquisa-bar select { flex: 1 1 100%; } }
 
         .container { max-width: 1300px; margin: 20px auto; padding: 0 15px; }
         .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; border-bottom: 1px solid #e1e5ea; padding-bottom: 15px; flex-wrap: wrap; gap: 15px; }
@@ -485,22 +574,10 @@ $tipos_pdf_orcamento = [
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php"><img src="mab.png" alt="MAB" class="logo"></a></div>
-        <div class="topbar-center">
-            <a href="index.php" class="nav-icon" title="Início"><i class="fa-solid fa-house"></i></a>
-            <?php if ($is_admin || in_array('clientes', $meus_acessos)): ?><a href="clientes.php" class="nav-icon i-clientes" title="Clientes"><i class="fa-solid fa-users"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('visitas', $meus_acessos)): ?><a href="visitas.php" class="nav-icon i-visitas" title="Visitas"><i class="fa-solid fa-calendar-check"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('servicos', $meus_acessos)): ?><a href="servicos.php" class="nav-icon i-servicos" title="Serviços"><i class="fa-solid fa-screwdriver-wrench"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('obras', $meus_acessos)): ?><a href="obras.php" class="nav-icon i-obras" title="Obras"><i class="fa-solid fa-helmet-safety"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('relatorios', $meus_acessos)): ?><a href="relatorios.php" class="nav-icon i-relatorios" title="Relatórios de Obra"><i class="fa-solid fa-clipboard-list"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('orcamentos', $meus_acessos)): ?><a href="orcamentos.php" class="nav-icon i-orcamentos active" title="Orçamentos"><i class="fa-solid fa-file-invoice"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('termos', $meus_acessos)): ?><a href="termos.php" class="nav-icon i-termos" title="Termos"><i class="fa-solid fa-file-signature"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('equipa', $meus_acessos)): ?><a href="utilizadores.php" class="nav-icon i-equipa" title="Equipa"><i class="fa-solid fa-id-card-clip"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('configuracoes', $meus_acessos)): ?><a href="configuracoes.php" class="nav-icon i-config" title="Configurações"><i class="fa-solid fa-gear"></i></a><?php endif; ?>
-        </div>
         <div class="topbar-right">
-            <a href="index.php" class="btn-back" title="Voltar"><i class="fa-solid fa-arrow-left"></i></a>
+            <a href="index.php" class="btn-voltar" title="Voltar" aria-label="Voltar"><i class="fa-solid fa-arrow-left"></i></a>
             <div class="user-menu">
-                <button class="user-btn">
+                <button type="button" class="user-btn">
                     <div class="user-avatar"><i class="fa-solid fa-user"></i></div>
                     <?= htmlspecialchars($primeiro_nome) ?>
                     <i class="fa-solid fa-caret-down" style="font-size: 12px; color: #95a5a6;"></i>
@@ -538,6 +615,22 @@ $tipos_pdf_orcamento = [
             <button class="btn-filter" onclick="filtrarOrcamentos('Adjudicado', this)">Adjudicados</button>
             <button class="btn-filter" onclick="filtrarOrcamentos('Não Adjudicado', this)">Não Adjudicados</button>
             <button class="btn-filter" onclick="filtrarOrcamentos('Congelado', this)">Congelados</button>
+        </div>
+
+        <!-- PESQUISA (cliente, obra, morada, nº) E FILTRO POR CLIENTE -->
+        <div class="pesquisa-bar">
+            <div class="pesq-box">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="search" id="pesqOrc" placeholder="Pesquisar cliente, obra, morada ou nº…" autocomplete="off" oninput="aplicarFiltros(true)">
+            </div>
+            <select id="filtroCliente" onchange="aplicarFiltros(true)" aria-label="Cliente">
+                <option value="">Todos os clientes</option>
+                <?php foreach ($clientes_filtro as $cid => $cf): ?>
+                    <option value="<?= (int)$cid ?>"><?= htmlspecialchars($cf['nome'], ENT_QUOTES, 'UTF-8') ?> (<?= (int)$cf['n'] ?>)</option>
+                <?php endforeach; ?>
+            </select>
+            <button type="button" class="btn-limpar-filtros" id="btnLimparFiltros" onclick="limparFiltros()"><i class="fa-solid fa-xmark"></i> Limpar</button>
+            <span id="contagemOrc"></span>
         </div>
 
         <div class="table-container">
@@ -594,7 +687,7 @@ $tipos_pdf_orcamento = [
                                 if ($est_badge === 'Não Adjudicado') $classe_badge = 'estado-badge-nao-adjudicado';
                                 if ($est_badge === 'Congelado') $classe_badge = 'estado-badge-congelado';
                             ?>
-                                <tr class="data-row <?= $est_badge !== 'Rascunho' ? 'filtered-out' : '' ?>" data-estado="<?= htmlspecialchars($est_badge, ENT_QUOTES, 'UTF-8') ?>">
+                                <tr class="data-row <?= $est_badge !== 'Rascunho' ? 'filtered-out' : '' ?>" data-estado="<?= htmlspecialchars($est_badge, ENT_QUOTES, 'UTF-8') ?>" data-cliente="<?= (int)($o['id_cliente'] ?? 0) ?>" data-texto="<?= htmlspecialchars(mb_strtolower(implode(' ', [$o['nome_cliente'] ?? '', $o['nome_obra'] ?? '', $o['morada_obra'] ?? '', $o['numero_orcamento'] ?? '', $o['referencia_cliente'] ?? '']), 'UTF-8'), ENT_QUOTES, 'UTF-8') ?>">
                                     <td data-label="Nº" class="numero-orc"><?= htmlspecialchars($o['numero_orcamento'], ENT_QUOTES, 'UTF-8') ?>
                                         <?php if (!empty($o['id_orcamento_pai'])): ?>
                                             <a class="tag-comp" href="orcamento_form.php?id=<?= (int)$o['id_orcamento_pai'] ?>" title="Orçamento complementar — abrir o de origem"><i class="fa-solid fa-code-branch"></i> Compl. de <?= htmlspecialchars($num_por_id[(int)$o['id_orcamento_pai']] ?? ('#' . (int)$o['id_orcamento_pai']), ENT_QUOTES, 'UTF-8') ?></a>
@@ -647,8 +740,9 @@ $tipos_pdf_orcamento = [
     <div class="modal" id="modalApagar">
         <div class="modal-content">
             <h3 style="color:#e74c3c; margin-top:0;"><i class="fa-solid fa-triangle-exclamation"></i> Confirmar Eliminação</h3>
-            <p>Deseja apagar o orçamento nº <strong id="txt_modal_apagar"></strong>?<br><span style="font-size:12px; color:#7f8c8d;">Esta ação é irreversível.</span></p>
+            <p>Deseja apagar o orçamento nº <strong id="txt_modal_apagar"></strong>?<br><span style="font-size:12px; color:#7f8c8d;">Fica guardada uma cópia no arquivo.</span></p>
             <form method="POST">
+                <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="id_orcamento_apagar" id="id_orc_apagar_input">
                 <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
                 <div style="display:flex; gap:10px; margin-top:15px;">
@@ -665,6 +759,7 @@ $tipos_pdf_orcamento = [
             <p>Deseja criar uma cópia exata do orçamento nº <strong id="txt_modal_duplicar"></strong>?</p>
             <p style="font-size:12px; color:#7f8c8d; margin-top:0;">Será gerada uma nova referência (estado "Rascunho").</p>
             <form method="POST">
+                <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="id_orcamento_duplicar" id="id_orc_duplicar_input">
                 <input type="password" name="pass_seguranca_dup" required placeholder="Password de Segurança">
                 <div style="display:flex; gap:10px; margin-top:15px;">
@@ -680,6 +775,7 @@ $tipos_pdf_orcamento = [
             <h3 style="color:#f39c12; margin-top:0;"><i class="fa-solid fa-unlock-keyhole"></i> Desbloquear Valores</h3>
             <p>Insira a password de segurança para visualizar os valores de custo e margem.</p>
             <form method="POST">
+                <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="password" name="pass_privacidade" required placeholder="Password de Segurança">
                 <div style="display:flex; gap:10px; margin-top:15px;">
                     <button type="button" onclick="fecharModais()" style="flex:1; background:#f1f2f6; border:none; padding:12px; border-radius:8px; cursor:pointer; font-weight:600; color:#576574;">Cancelar</button>
@@ -718,44 +814,50 @@ $tipos_pdf_orcamento = [
     </div>
 
     <script>
-        // Lógica de Filtros JavaScript
+        // --- FILTROS: estado (botões) + cliente + pesquisa (cliente, obra, morada, nº) ---
+        let estadoAtual = 'Rascunho';
+        function semAcentos(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
         function filtrarOrcamentos(estadoFiltro, btnElement) {
-            // Atualizar botões
+            estadoAtual = estadoFiltro;
             document.querySelectorAll('.btn-filter').forEach(btn => btn.classList.remove('active'));
-            btnElement.classList.add('active');
+            if (btnElement) btnElement.classList.add('active');
+            aplicarFiltros(false);
+        }
+        // mudouPesquisa: ao escolher um cliente ou escrever, mostra todos os estados (todos os orçamentos desse cliente)
+        function aplicarFiltros(mudouPesquisa) {
+            const cli = document.getElementById('filtroCliente').value;
+            const termos = semAcentos(document.getElementById('pesqOrc').value.trim()).split(/\s+/).filter(Boolean);
+            if (mudouPesquisa && (cli || termos.length) && estadoAtual !== 'Todos') {
+                estadoAtual = 'Todos';
+                document.querySelectorAll('.btn-filter').forEach(b => b.classList.toggle('active', (b.getAttribute('onclick') || '').indexOf("'Todos'") > -1));
+            }
+            document.getElementById('filtroCliente').classList.toggle('ativo', !!cli);
+            document.getElementById('pesqOrc').classList.toggle('ativo', termos.length > 0);
+            document.getElementById('btnLimparFiltros').classList.toggle('show', !!cli || termos.length > 0);
 
-            let temResultados = false;
-
-            // Ocultar/Mostrar as legendas de agrupamento
-            document.querySelectorAll('tr.row-estado-legend').forEach(row => {
-                if (estadoFiltro === 'Todos' || row.getAttribute('data-grupo') === estadoFiltro) {
-                    row.classList.remove('filtered-out');
-                } else {
-                    row.classList.add('filtered-out');
-                }
-            });
-
-            // Ocultar/Mostrar as linhas de dados (os orçamentos em si)
+            let total = 0; const gruposComLinhas = {};
             document.querySelectorAll('tr.data-row').forEach(row => {
-                if (estadoFiltro === 'Todos' || row.getAttribute('data-estado') === estadoFiltro) {
-                    row.classList.remove('filtered-out');
-                    temResultados = true;
-                } else {
-                    row.classList.add('filtered-out');
-                }
+                const okEstado = estadoAtual === 'Todos' || row.getAttribute('data-estado') === estadoAtual;
+                const okCli = !cli || row.getAttribute('data-cliente') === cli;
+                const txt = semAcentos(row.getAttribute('data-texto'));
+                const okTxt = termos.every(t => txt.includes(t));
+                const mostra = okEstado && okCli && okTxt;
+                row.classList.toggle('filtered-out', !mostra);
+                if (mostra) { total++; gruposComLinhas[row.getAttribute('data-estado')] = true; }
             });
+            // Títulos de estado só aparecem se o grupo tiver linhas visíveis
+            document.querySelectorAll('tr.row-estado-legend').forEach(row => row.classList.toggle('filtered-out', !gruposComLinhas[row.getAttribute('data-grupo')]));
 
-            // Gerir a mensagem "Sem resultados"
             const noResultsRow = document.getElementById('no_results_row');
             const emptyRow = document.getElementById('empty_row');
-
-            if (emptyRow) return; // Se não há orçamentos de todo, não faz nada
-
-            if (!temResultados) {
-                noResultsRow.style.display = 'table-row';
-            } else {
-                noResultsRow.style.display = 'none';
-            }
+            document.getElementById('contagemOrc').textContent = (cli || termos.length) ? total + ' orçamento(s)' : '';
+            if (emptyRow) return;
+            noResultsRow.style.display = total === 0 ? 'table-row' : 'none';
+        }
+        function limparFiltros() {
+            document.getElementById('filtroCliente').value = '';
+            document.getElementById('pesqOrc').value = '';
+            aplicarFiltros(false);
         }
 
         // Funções Modais
@@ -790,7 +892,14 @@ $tipos_pdf_orcamento = [
             document.getElementById('modalPrint').classList.remove('show');
             document.getElementById('modalPrivacidade').classList.remove('show');
         }
-        window.onclick = function(e) { if(e.target.classList.contains('modal')) { fecharModais(); } }
+        window.onclick = function(e) { if (e.target && e.target.classList && e.target.classList.contains('modal')) { fecharModais(); } };
+
+        // Menu do utilizador: abre com um toque em ecrãs táteis
+        (function () {
+            const menu = document.querySelector('.user-menu'); if (!menu) return;
+            menu.querySelector('.user-btn').addEventListener('click', function (e) { e.stopPropagation(); menu.classList.toggle('aberto'); });
+            document.addEventListener('click', function () { menu.classList.remove('aberto'); });
+        })();
 
     </script>
 </body>
