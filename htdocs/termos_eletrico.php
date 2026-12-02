@@ -55,6 +55,37 @@ if (isset($_GET['sucesso'])) {
     }
 }
 
+// --- NUNCA PERDER DADOS: cópia (registo + linhas filhas) antes de apagar ---
+// Tabela criada fora de transações (CREATE TABLE faz commit implícito no MySQL).
+function termosEletricoArquivar($pdo, $tipo, $tabela, $id, array $filhas) {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS termos_eletrico_arquivo (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        tipo VARCHAR(40) NOT NULL,
+        id_registo INT NOT NULL,
+        dados_json LONGTEXT NOT NULL,
+        filhos_json LONGTEXT NULL,
+        arquivado_por INT NULL,
+        arquivado_em DATETIME NOT NULL,
+        INDEX (tipo, id_registo)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $st = $pdo->prepare("SELECT * FROM $tabela WHERE id = ?"); $st->execute([$id]);
+    $reg = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$reg) throw new Exception('O registo já não existe.');
+    $filhos = [];
+    foreach ($filhas as $tab => $col) {
+        try { $sf = $pdo->prepare("SELECT * FROM $tab WHERE $col = ?"); $sf->execute([$id]); $filhos[$tab] = $sf->fetchAll(PDO::FETCH_ASSOC); }
+        catch (Exception $e) { /* tabela pode não existir */ }
+    }
+    $jf = JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
+    $pdo->prepare("INSERT INTO termos_eletrico_arquivo (tipo, id_registo, dados_json, filhos_json, arquivado_por, arquivado_em) VALUES (?, ?, ?, ?, ?, NOW())")
+        ->execute([$tipo, $id, json_encode($reg, $jf), json_encode($filhos, $jf), (int)($_SESSION['user_id'] ?? 0)]);
+}
+function termosEletricoPassOk($pdo, $pass) {
+    $st = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave = 'password_apagar' LIMIT 1"); $st->execute();
+    $cfg = (string)$st->fetchColumn();
+    return $pass !== '' && $cfg !== '' && hash_equals($cfg, (string)$pass);
+}
+
 // --- LÓGICA PARA APAGAR TERMO NORMAL ---
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['btn_confirmar_apagar'])) {
     if (!validar_csrf_token($_POST['csrf_token'] ?? '')) {
@@ -70,11 +101,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['btn_confirmar_apagar']
         $stmt_pass->execute();
         $pass_config = $stmt_pass->fetchColumn();
 
-        if ($pass_introduzida !== $pass_config || empty($pass_introduzida)) {
+        if (!termosEletricoPassOk($pdo, (string)$pass_introduzida)) {
             $mensagem = "Password de segurança incorreta.";
             $tipo_mensagem = "erro";
         } else {
             try {
+                termosEletricoArquivar($pdo, 'termo', 'termos_eletrico', (int)$id_termo, ['termos_eletrico_instalacoes' => 'id_termo']);
                 $pdo->beginTransaction();
                 $stmt_ref = $pdo->prepare("SELECT referencia_termo FROM termos_eletrico WHERE id = ?");
                 $stmt_ref->execute([$id_termo]);
@@ -108,10 +140,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['btn_confirmar_apagar_v
         $stmt_pass->execute();
         $pass_config = $stmt_pass->fetchColumn();
 
-        if ($pass_introduzida !== $pass_config || empty($pass_introduzida)) {
+        if (!termosEletricoPassOk($pdo, (string)$pass_introduzida)) {
             $mensagem = "Password de segurança incorreta."; $tipo_mensagem = "erro";
         } else {
             try {
+                termosEletricoArquivar($pdo, 'vistoria_quadros', 'vistorias_quadros', (int)$id_vistoria, ['vistorias_quadros_linhas' => 'id_vistoria']);
                 $pdo->beginTransaction();
                 $pdo->prepare("DELETE FROM vistorias_quadros_linhas WHERE id_vistoria = ?")->execute([$id_vistoria]);
                 $pdo->prepare("DELETE FROM vistorias_quadros WHERE id = ?")->execute([$id_vistoria]);
@@ -141,10 +174,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['btn_confirmar_apagar_v
         $stmt_pass->execute();
         $pass_config = $stmt_pass->fetchColumn();
 
-        if ($pass_introduzida !== $pass_config || empty($pass_introduzida)) {
+        if (!termosEletricoPassOk($pdo, (string)$pass_introduzida)) {
             $mensagem = "Password de segurança incorreta."; $tipo_mensagem = "erro";
         } else {
             try {
+                termosEletricoArquivar($pdo, 'vistoria_instalacao', 'vistorias_instalacao', (int)$id_vistoria_inst_apagar,
+                    ['vistorias_instalacao_pisos' => 'id_vistoria', 'vistorias_instalacao_alteracoes' => 'id_vistoria', 'vistorias_instalacao_observacoes' => 'id_vistoria']);
                 $pdo->beginTransaction();
                 $pdo->prepare("DELETE FROM vistorias_instalacao_pisos WHERE id_vistoria = ?")->execute([$id_vistoria_inst_apagar]);
                 foreach (['vistorias_instalacao_alteracoes', 'vistorias_instalacao_observacoes'] as $tab_filha) {
@@ -264,23 +299,22 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['btn_confirmar_duplicar
 
 // --- QUERY TERMOS NORMAIS ---
 try {
+    // Entidade = cliente do termo (ou, se faltar, o cliente da obra). Ordenado por entidade; sem entidade no fim.
     $sql_termos = "SELECT t.*, o.nome as nome_obra, c.nome as nome_cliente
             FROM termos_eletrico t
             LEFT JOIN obras o ON t.id_obra = o.id
-            LEFT JOIN clientes c ON o.id_cliente = c.id
-            ORDER BY c.nome ASC, o.nome ASC, t.data_emissao DESC, t.id DESC";
+            LEFT JOIN clientes c ON c.id = COALESCE(NULLIF(t.id_cliente, 0), o.id_cliente)
+            ORDER BY (c.nome IS NULL OR c.nome = '') ASC, c.nome ASC, o.nome ASC, t.data_emissao DESC, t.id DESC";
     $termos_query = $pdo->query($sql_termos)->fetchAll(PDO::FETCH_ASSOC);
 } catch (Exception $e) {
     $termos_query = [];
 }
 
-$termos_por_obra = [];
+// Agrupados por entidade / cliente (pela ordem da consulta)
+$termos_por_cliente = [];
 foreach ($termos_query as $t) {
-    $nome_obra = $t['nome_obra'] ?: 'Sem Obra Associada';
-    if (!isset($termos_por_obra[$nome_obra])) {
-        $termos_por_obra[$nome_obra] = ['cliente' => $t['nome_cliente'] ?: 'Entidade Desconhecida', 'termos' => []];
-    }
-    $termos_por_obra[$nome_obra]['termos'][] = $t;
+    $nome_cli = trim((string)$t['nome_cliente']) ?: 'Entidade desconhecida';
+    $termos_por_cliente[$nome_cli][] = $t;
 }
 
 // --- QUERY VISTORIAS (Protegida com Try/Catch) ---
@@ -331,6 +365,9 @@ $tipos_pdf = [
 <head>
     <meta charset="UTF-8">
     <title>Instalações Elétricas - MAB</title>
+    <!-- REGRA DE OURO 8: ícone MAB no separador -->
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
@@ -558,17 +595,17 @@ $tipos_pdf = [
         <?php endif; ?>
 
         <h2 style="font-size:16px; color:#2c3e50; margin-bottom:15px; border-bottom:2px solid #e1e5ea; padding-bottom:10px;"><i class="fa-solid fa-folder-open"></i> Termos de Responsabilidade e Certificados</h2>
-        <?php if(empty($termos_por_obra)): ?>
+        <?php if(empty($termos_por_cliente)): ?>
             <div style="text-align:center; padding:50px; background:#fff; border-radius:12px; border:1px solid #ddd;">
                 <i class="fa-solid fa-folder-open" style="font-size:40px; color:#ccc; margin-bottom:10px;"></i>
                 <p style="color:#7f8c8d;">Nenhum documento encontrado.</p>
             </div>
-        <?php else: foreach($termos_por_obra as $nome_obra => $d): ?>
+        <?php else: foreach($termos_por_cliente as $nome_cli => $lista_termos): ?>
             <div class="card-obra">
                 <div class="obra-head">
                     <div>
-                        <strong style="font-size:16px; color:#9b59b6;"><?= htmlspecialchars($nome_obra) ?></strong><br>
-                        <small style="color:#576574;"><i class="fa-solid fa-user-tie"></i> Entidade: <?= htmlspecialchars($d['cliente']) ?></small>
+                        <strong style="font-size:16px; color:#9b59b6;"><i class="fa-solid fa-user-tie"></i> <?= htmlspecialchars($nome_cli) ?></strong><br>
+                        <small style="color:#576574;"><?= count($lista_termos) ?> documento(s)</small>
                     </div>
                 </div>
                 <table>
@@ -576,18 +613,20 @@ $tipos_pdf = [
                         <tr>
                             <th width="150">Ref. Documento</th>
                             <th width="120">Data Inicial</th>
+                            <th>Obra</th>
                             <th>Observações / Extra</th>
                             <th width="200" class="text-center">Ações</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach($d['termos'] as $t): ?>
+                        <?php foreach($lista_termos as $t): ?>
                         <tr>
                             <td data-label="Ref."><span class="id-badge"><?= htmlspecialchars($t['referencia_termo'] ?: 'N/D') ?></span></td>
                             <td data-label="Data"><span><i class="fa-regular fa-calendar-check" style="color:#bdc3c7;"></i> <?= date('d/m/Y', strtotime($t['data_emissao'])) ?></span></td>
+                            <td data-label="Obra"><strong><?= htmlspecialchars($t['nome_obra'] ?: 'Sem obra associada') ?></strong></td>
                             <td data-label="Extra" style="color:#7f8c8d; font-size:12px;">
                                 <?= ($t['com_projeto'] ?? '') == 'Sim' ? '<i class="fa-solid fa-check" style="color:#27ae60"></i> Com Projeto' : '' ?>
-                                <?= !empty($t['instalacao_nova_existente']) ? ' | ' . $t['instalacao_nova_existente'] : '' ?>
+                                <?= !empty($t['instalacao_nova_existente']) ? ' | ' . htmlspecialchars($t['instalacao_nova_existente']) : '' ?>
                             </td>
                             <td class="text-center td-acoes">
                                 <div style="display:flex; justify-content:center; gap:8px;">
@@ -745,7 +784,7 @@ $tipos_pdf = [
         }
 
         function fecharModais() { document.querySelectorAll('.modal').forEach(m => m.style.display = 'none'); }
-        window.onclick = function(e) { if(e.target.classList.contains('modal')) { fecharModais(); } }
+        window.onclick = function(e) { if (e.target && e.target.classList && e.target.classList.contains('modal')) { fecharModais(); } }
 
         // Menu do utilizador: em ecrãs táteis abre com toque
         (function () {
