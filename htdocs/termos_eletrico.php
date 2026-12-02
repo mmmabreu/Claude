@@ -784,7 +784,7 @@ $tipos_pdf = [
         }
 
         function fecharModais() { document.querySelectorAll('.modal').forEach(m => m.style.display = 'none'); }
-        window.onclick = function(e) { if (e.target && e.target.classList && e.target.classList.contains('modal')) { fecharModais(); } }
+        window.onclick = function(e) { if (e.target && e.target.classList && e.target.classList.contains('modal')) { fecharModais(); } };
 
         // Menu do utilizador: em ecrãs táteis abre com toque
         (function () {
