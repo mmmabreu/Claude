@@ -310,12 +310,16 @@ try {
     $termos_query = [];
 }
 
-// Agrupados por entidade / cliente (pela ordem da consulta)
-$termos_por_cliente = [];
-foreach ($termos_query as $t) {
-    $nome_cli = trim((string)$t['nome_cliente']) ?: 'Entidade desconhecida';
-    $termos_por_cliente[$nome_cli][] = $t;
+// Ordenação por referência / número (o mais recente primeiro; ordem natural: 260141 antes de 260130;
+// sem referência no fim)
+function ordenarPorReferencia(array &$lista, $campo) {
+    usort($lista, function ($a, $b) use ($campo) {
+        $ra = trim((string)($a[$campo] ?? '')); $rb = trim((string)($b[$campo] ?? ''));
+        if (($ra === '') !== ($rb === '')) return $ra === '' ? 1 : -1;
+        return strnatcasecmp($rb, $ra) ?: ((int)($b['id'] ?? 0) <=> (int)($a['id'] ?? 0));
+    });
 }
+ordenarPorReferencia($termos_query, 'referencia_termo');
 
 // --- QUERY VISTORIAS (Protegida com Try/Catch) ---
 $vistorias_query = [];
@@ -323,6 +327,7 @@ try {
     $stmt_vis = $pdo->query("SELECT v.*, c.nome as nome_cliente FROM vistorias_quadros v LEFT JOIN clientes c ON v.id_cliente = c.id ORDER BY c.nome ASC, v.data_vistoria DESC, v.id DESC");
     if ($stmt_vis) {
         $vistorias_query = $stmt_vis->fetchAll(PDO::FETCH_ASSOC);
+        ordenarPorReferencia($vistorias_query, 'referencia');
     }
 } catch (Exception $e) {
     // Se a tabela ainda não existir, ignora para não bloquear a página!
@@ -334,7 +339,7 @@ try {
     $stmt_vis_inst = $pdo->query("SELECT vi.*, o.nome as nome_obra, o.referencia_obra, c.nome as nome_cliente
         FROM vistorias_instalacao vi
         LEFT JOIN obras o ON vi.id_obra = o.id
-        LEFT JOIN clientes c ON vi.id_cliente = c.id
+        LEFT JOIN clientes c ON c.id = COALESCE(NULLIF(vi.id_cliente, 0), o.id_cliente)
         ORDER BY c.nome ASC, vi.data_vistoria DESC, vi.id DESC");
     if ($stmt_vis_inst) {
         $vistorias_instalacao_query = $stmt_vis_inst->fetchAll(PDO::FETCH_ASSOC);
@@ -342,6 +347,8 @@ try {
         foreach ($vistorias_instalacao_query as &$vi_row) {
             $vi_row['ref_mostrar'] = !empty($vi_row['referencia']) ? $vi_row['referencia'] : ($vi_row['referencia_obra'] ?? '');
         }
+        unset($vi_row);
+        ordenarPorReferencia($vistorias_instalacao_query, 'ref_mostrar');
         unset($vi_row);
     }
 } catch (Exception $e) {
@@ -595,17 +602,17 @@ $tipos_pdf = [
         <?php endif; ?>
 
         <h2 style="font-size:16px; color:#2c3e50; margin-bottom:15px; border-bottom:2px solid #e1e5ea; padding-bottom:10px;"><i class="fa-solid fa-folder-open"></i> Termos de Responsabilidade e Certificados</h2>
-        <?php if(empty($termos_por_cliente)): ?>
+        <?php if(empty($termos_query)): ?>
             <div style="text-align:center; padding:50px; background:#fff; border-radius:12px; border:1px solid #ddd;">
                 <i class="fa-solid fa-folder-open" style="font-size:40px; color:#ccc; margin-bottom:10px;"></i>
                 <p style="color:#7f8c8d;">Nenhum documento encontrado.</p>
             </div>
-        <?php else: foreach($termos_por_cliente as $nome_cli => $lista_termos): ?>
+        <?php else: ?>
             <div class="card-obra">
                 <div class="obra-head">
                     <div>
-                        <strong style="font-size:16px; color:#9b59b6;"><i class="fa-solid fa-user-tie"></i> <?= htmlspecialchars($nome_cli) ?></strong><br>
-                        <small style="color:#576574;"><?= count($lista_termos) ?> documento(s)</small>
+                        <strong style="font-size:16px; color:#9b59b6;"><i class="fa-solid fa-file-signature"></i> Termos de Responsabilidade e Certificados</strong><br>
+                        <small style="color:#576574;"><?= count($termos_query) ?> documento(s) · por referência</small>
                     </div>
                 </div>
                 <table>
@@ -614,16 +621,18 @@ $tipos_pdf = [
                             <th width="150">Ref. Documento</th>
                             <th width="120">Data Inicial</th>
                             <th>Obra</th>
+                            <th>Cliente</th>
                             <th>Observações / Extra</th>
                             <th width="200" class="text-center">Ações</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach($lista_termos as $t): ?>
+                        <?php foreach($termos_query as $t): ?>
                         <tr>
                             <td data-label="Ref."><span class="id-badge"><?= htmlspecialchars($t['referencia_termo'] ?: 'N/D') ?></span></td>
                             <td data-label="Data"><span><i class="fa-regular fa-calendar-check" style="color:#bdc3c7;"></i> <?= date('d/m/Y', strtotime($t['data_emissao'])) ?></span></td>
                             <td data-label="Obra"><strong><?= htmlspecialchars($t['nome_obra'] ?: 'Sem obra associada') ?></strong></td>
+                            <td data-label="Cliente" style="color:#576574;"><?= htmlspecialchars(trim((string)$t['nome_cliente']) ?: 'N/D') ?></td>
                             <td data-label="Extra" style="color:#7f8c8d; font-size:12px;">
                                 <?= ($t['com_projeto'] ?? '') == 'Sim' ? '<i class="fa-solid fa-check" style="color:#27ae60"></i> Com Projeto' : '' ?>
                                 <?= !empty($t['instalacao_nova_existente']) ? ' | ' . htmlspecialchars($t['instalacao_nova_existente']) : '' ?>
@@ -643,7 +652,7 @@ $tipos_pdf = [
                     </tbody>
                 </table>
             </div>
-        <?php endforeach; endif; ?>
+        <?php endif; ?>
     </div>
 
     <div class="modal" id="modalDuplicar">
