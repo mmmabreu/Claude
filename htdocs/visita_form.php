@@ -72,6 +72,8 @@ try {
     if ($check_saida !== false && $check_saida->rowCount() == 0) {$pdo->exec("ALTER TABLE visitas ADD COLUMN hora_saida TIME DEFAULT NULL AFTER hora_visita");
     }
 } catch (Exception $e) {}
+require_once 'visitas_comum.php';
+visitasMigrarTipo($pdo);
 
 $mensagem = '';$tipo_mensagem = '';
 
@@ -116,17 +118,10 @@ if ($modo_editar) {
     $visita =$stmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$visita) { header("Location: visitas.php"); exit; }
-    $titulo_pagina = "Editar Registo";
+    $titulo_pagina = (($visita['tipo_registo'] ?? '') === 'reuniao_empresa') ? "Editar Reunião Comercial" : "Editar Registo";
     $referencia_base_js =$visita['referencia_visita'];
 
-    if (!empty($visita['id_obra'])) {
-        if (stripos($visita['assunto'], 'Reunião') !== false) {
-            $contexto_default = 'reuniao';
-        } else {
-            $contexto_default = 'obra';
-        }
-    } elseif (!empty($visita['id_orcamento'])) {$contexto_default = 'orcamento';
-    }
+    $contexto_default = visitaTipo($visita);
     $grupo = !empty($visita['id_obra']) ? 'obra' : 'comercial';
     $lev_db = levCarregar($pdo, $id);
 
@@ -180,6 +175,10 @@ if ($modo_editar) {
         }
     } else {
         $grupo = 'comercial';
+        if ($tipo_get === 'reuniao_empresa') {
+            $contexto_default = 'reuniao_empresa';
+            $titulo_pagina = 'Nova Reunião Comercial (na empresa)';
+        }
     }
 
     // Converter uma chamada recebida (visitas.php → separador "Chamadas Recebidas"): ?contacto=ID
@@ -256,7 +255,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
 
         $pdo->beginTransaction();
 
-        $contexto = $_POST['contexto_visita'];$id_cliente = null;
+        $contexto = (string)($_POST['contexto_visita'] ?? '');
+        if (!in_array($contexto, ['cliente', 'reuniao_empresa', 'orcamento', 'obra', 'reuniao'], true)) throw new Exception("Tipo de registo inválido.");
+        $id_cliente = null;
         $id_obra = null;
         $id_orcamento = null;
         $referencia_post = trim($_POST['referencia_visita'] ?? '');
@@ -358,27 +359,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
             $hora_saida_post,
             trim($_POST['assunto']),
             trim($_POST['notas']),
-            $estado_post,$todas_fotos_json
+            $estado_post,$todas_fotos_json,
+            $contexto
         ];
 
         if ($modo_editar) {
             $dados[] =$id;
-            $sql_upd = "UPDATE visitas SET id_cliente=?, id_obra=?, id_orcamento=?, referencia_visita=?, colaborador_1=?, data_visita=?, hora_visita=?, hora_saida=?, assunto=?, notas=?, estado=?, fotos=? WHERE id=?";
+            $sql_upd = "UPDATE visitas SET id_cliente=?, id_obra=?, id_orcamento=?, referencia_visita=?, colaborador_1=?, data_visita=?, hora_visita=?, hora_saida=?, assunto=?, notas=?, estado=?, fotos=?, tipo_registo=? WHERE id=?";
             $pdo->prepare($sql_upd)->execute($dados);
             $visita_id_atual =$id;
         } else {
-            $sql_ins = "INSERT INTO visitas (id_cliente, id_obra, id_orcamento, referencia_visita, colaborador_1, data_visita, hora_visita, hora_saida, assunto, notas, estado, fotos) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)";
+            $sql_ins = "INSERT INTO visitas (id_cliente, id_obra, id_orcamento, referencia_visita, colaborador_1, data_visita, hora_visita, hora_saida, assunto, notas, estado, fotos, tipo_registo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)";
             $pdo->prepare($sql_ins)->execute($dados);
             $visita_id_atual =$pdo->lastInsertId();
 
-            if ($contexto === 'cliente') {
+            if (in_array($contexto, ['cliente', 'reuniao_empresa'], true)) {
                 $stmt_seq =$pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?");
                 $stmt_seq->execute([$referencia_post,$referencia_post]);
             }
         }
 
         // --- LEVANTAMENTO DE NECESSIDADES (só na Visita Comercial) ---
-        if ($contexto === 'cliente' && !empty($_POST['lev_ativo'])) {
+        if (in_array($contexto, ['cliente', 'reuniao_empresa'], true) && !empty($_POST['lev_ativo'])) {
             $lev_post = $_POST['lev'] ?? [];
             $lev_antigo = levCarregar($pdo, $visita_id_atual);
             $pdo->prepare("DELETE FROM visitas_levantamento WHERE id_visita = ?")->execute([$visita_id_atual]);
@@ -488,7 +490,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
     <?php /* REGRA DE OURO 8: ícone MAB no separador */ ?>
     <link rel="icon" type="image/png" href="/mab.png">
     <link rel="apple-touch-icon" href="/mab.png">
-    <title><?= $titulo_pagina ?> - Gestão MAB</title>
+    <title><?= htmlspecialchars($titulo_pagina) ?> - Gestão MAB</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         * { font-family: system-ui, -apple-system, sans-serif; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -727,6 +729,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
                     <select name="contexto_visita" id="contexto_visita" onchange="alterarContexto()" style="background:#fdfdfd; font-weight:bold; color:#2c3e50; font-size:16px;">
                         <?php if ($grupo === 'comercial'): ?>
                         <option value="cliente" <?= $contexto_default === 'cliente' ? 'selected' : '' ?>>Visita Comercial / Angariação</option>
+                        <option value="reuniao_empresa" <?= $contexto_default === 'reuniao_empresa' ? 'selected' : '' ?>>Reunião Comercial (na empresa)</option>
                         <option value="orcamento" <?= $contexto_default === 'orcamento' ? 'selected' : '' ?>>Acompanhamento de Orçamento</option>
                         <?php else: ?>
                         <option value="obra" <?= $contexto_default === 'obra' ? 'selected' : '' ?>>Acompanhamento de Obra</option>
@@ -756,7 +759,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
                 <!-- Morada do cliente selecionado (só leitura) -->
                 <div id="info_morada_cliente" style="display:none; margin-bottom:15px; padding:12px 15px; background:#f8f9fa; border:1px solid #e1e5ea; border-radius:8px; color:#2c3e50;">
                     <i class="fa-solid fa-location-dot" style="color:#e84393; margin-right:6px;"></i>
-                    <span style="font-weight:600; font-size:11px; color:#576574; text-transform:uppercase; margin-right:6px;">Morada:</span>
+                    <span id="rotulo_morada_cliente" style="font-weight:600; font-size:11px; color:#576574; text-transform:uppercase; margin-right:6px;">Morada:</span>
                     <span id="texto_morada_cliente"></span>
                 </div>
 
@@ -1012,6 +1015,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
 
         function alterarContexto() {
             const ctx = document.getElementById('contexto_visita').value;
+            const comercialSemDoc = (ctx === 'cliente' || ctx === 'reuniao_empresa');
             const blocoDoc = document.getElementById('bloco_doc_dinamico');
             const labelDoc = document.getElementById('label_doc_dinamico');
             const selectDoc = document.getElementById('select_doc_dinamico');
@@ -1023,11 +1027,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
             // Levantamento de necessidades só na Visita Comercial
             const cardLev = document.getElementById('card_levantamento');
             if (cardLev) {
-                cardLev.style.display = (ctx === 'cliente') ? 'block' : 'none';
-                document.getElementById('lev_ativo').value = (ctx === 'cliente') ? '1' : '0';
+                cardLev.style.display = comercialSemDoc ? 'block' : 'none';
+                document.getElementById('lev_ativo').value = comercialSemDoc ? '1' : '0';
             }
+            if (ctx === 'reuniao_empresa' && !modoEditar && inputAssunto.value === '') inputAssunto.value = 'Reunião comercial';
 
-            if (ctx === 'cliente') {
+            if (comercialSemDoc) {
                 blocoDoc.style.display = 'none';
                 selectDoc.name = 'unused_dinamico';
                 selectDoc.required = false;
@@ -1058,6 +1063,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
             const caixa = document.getElementById('info_morada_cliente');
             const texto = document.getElementById('texto_morada_cliente');
 
+            const rotulo = document.getElementById('rotulo_morada_cliente');
+            // Reunião na empresa: o local é a m.Abreu (não a morada do cliente)
+            if (document.getElementById('contexto_visita').value === 'reuniao_empresa') {
+                rotulo.innerText = 'Local:';
+                texto.innerText = 'Instalações m.Abreu (reunião na empresa)';
+                caixa.style.display = 'block';
+                return;
+            }
+            rotulo.innerText = 'Morada:';
             if (!clienteVal || clienteVal === 'novo') { caixa.style.display = 'none'; return; }
 
             const todos = [...clientesGeral, ...clientesObras, ...clientesOrcamentos];
@@ -1086,7 +1100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
                 document.getElementById('nc_nome').required = false;
             }
 
-            if (ctx === 'cliente' || !clienteVal || clienteVal === 'novo') {
+            if (ctx === 'cliente' || ctx === 'reuniao_empresa' || !clienteVal || clienteVal === 'novo') {
                 selectDoc.innerHTML = '<option value="">-- Selecione o Cliente Primeiro --</option>';
                 return;
             }

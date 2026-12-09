@@ -13,6 +13,19 @@ if (file_exists('functions.php')) {
 } else {
     function registrarLog($pdo, $acao, $modulo) { return true; }
 }
+if (!function_exists('gerar_csrf_token')) {
+    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
+    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
+}
+require_once 'visitas_comum.php';
+visitasMigrarTipo($pdo);
+
+// Password de segurança (comparação segura)
+function visitasPassOk($pdo, $pass) {
+    $st = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave = 'password_apagar' LIMIT 1"); $st->execute();
+    $cfg = (string)$st->fetchColumn();
+    return (string)$pass !== '' && $cfg !== '' && hash_equals($cfg, (string)$pass);
+}
 
 $perfil_user = $_SESSION['perfil'] ?? '';
 $user_id_atual = $_SESSION['user_id'];
@@ -39,6 +52,14 @@ if (isset($_GET['editado'])) {
     $mensagem = "Operação realizada com sucesso!";
     $tipo_mensagem = "sucesso";
 }
+
+// REGRA DE OURO 7: todos os formulários POST trazem o csrf_token (sem token válido, nada é feito)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validar_csrf_token($_POST['csrf_token'] ?? '')) {
+    $mensagem = "A sessão expirou ou o pedido não é válido. Atualize a página e tente de novo.";
+    $tipo_mensagem = "erro";
+    $_POST = [];
+}
+$csrf = gerar_csrf_token();
 
 // =====================================================================
 // CHAMADAS RECEBIDAS (contactos de possíveis clientes registados pelo escritório)
@@ -115,16 +136,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['estado_chamada']) && 
 // Apagar chamada (admin / administrativo, com password de segurança)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['apagar_chamada_id'])) {
     $tab_ativa = 'chamadas';
-    $stmt_pass = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave = 'password_apagar' LIMIT 1");
-    $stmt_pass->execute();
-    $pass_config = $stmt_pass->fetchColumn();
     if (!$is_admin) {
         $mensagem = "Sem permissão para apagar chamadas."; $tipo_mensagem = "erro";
-    } elseif (($_POST['pass_seguranca'] ?? '') === $pass_config && !empty($pass_config)) {
+    } elseif (visitasPassOk($pdo, $_POST['pass_seguranca'] ?? '')) {
         $id_ch = (int)$_POST['apagar_chamada_id'];
-        $pdo->prepare("DELETE FROM visitas_contactos WHERE id = ?")->execute([$id_ch]);
-        registrarLog($pdo, "Apagou chamada recebida #$id_ch", "Visitas");
-        $mensagem = "Chamada apagada."; $tipo_mensagem = "sucesso";
+        try {
+            visitasCriarArquivo($pdo);
+            $pdo->beginTransaction();
+            visitasArquivar($pdo, 'visitas_contactos', $id_ch);
+            $pdo->prepare("DELETE FROM visitas_contactos WHERE id = ?")->execute([$id_ch]);
+            $pdo->commit();
+            registrarLog($pdo, "Apagou chamada recebida #$id_ch (cópia em visitas_arquivo)", "Visitas");
+            $mensagem = "Chamada apagada. Fica guardada uma cópia no arquivo."; $tipo_mensagem = "sucesso";
+        } catch (Exception $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $mensagem = "Erro ao apagar a chamada."; $tipo_mensagem = "erro";
+        }
     } else {
         $mensagem = "Password de segurança incorreta!"; $tipo_mensagem = "erro";
     }
@@ -140,18 +167,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['apagar_id'])) {
     $id_apagar = (int)$_POST['apagar_id'];
     $pass_introduzida = $_POST['pass_seguranca'] ?? '';
 
-    $stmt_pass = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave = 'password_apagar' LIMIT 1");
-    $stmt_pass->execute();
-    $pass_config = $stmt_pass->fetchColumn();
-
-    if ($pass_introduzida === $pass_config && !empty($pass_config)) {
+    if (visitasPassOk($pdo, $pass_introduzida)) {
         try {
+            visitasCriarArquivo($pdo);
+            $pdo->beginTransaction();
+            visitasArquivar($pdo, 'visitas', $id_apagar, ['visitas_levantamento' => 'id_visita']);
             $stmt_del = $pdo->prepare("DELETE FROM visitas WHERE id = ?");
             $stmt_del->execute([$id_apagar]);
-            registrarLog($pdo, "Apagou Visita #$id_apagar", "Visitas");
-            $mensagem = "Registo apagado com sucesso!";
+            $pdo->commit();
+            registrarLog($pdo, "Apagou Visita #$id_apagar (cópia em visitas_arquivo)", "Visitas");
+            $mensagem = "Registo apagado. Fica guardada uma cópia no arquivo.";
             $tipo_mensagem = "sucesso";
         } catch (Exception $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
             $mensagem = "Erro ao apagar registo.";
             $tipo_mensagem = "erro";
         }
@@ -167,7 +195,7 @@ try { levCriarTabela($pdo); } catch (Exception $e) {}
 
 // --- BUSCAR VISITAS ---
 $sql_base = "SELECT v.id, v.data_visita, v.hora_visita, v.assunto, v.estado, v.referencia_visita,
-               v.id_obra, v.id_orcamento,
+               v.id_obra, v.id_orcamento, v.tipo_registo,
                c.nome AS cliente_nome,
                u.nome AS colab_nome,
                ob.nome AS nome_obra, ob.referencia_obra,
@@ -193,11 +221,7 @@ if (!$is_admin) {
 // 1 = Visita Comercial | 2 = Acompanhamento Orçamento (as de obra já não aparecem aqui)
 // (Feita em PHP com a mesma lógica da função gerarContextoVisita)
 function ordemTipoVisita($v) {
-    if (!empty($v['id_obra'])) {
-        return (stripos($v['assunto'] ?? '', 'Reunião') !== false) ? 4 : 3;
-    }
-    if (!empty($v['id_orcamento'])) return 2;
-    return 1;
+    return ['cliente' => 1, 'reuniao_empresa' => 2, 'orcamento' => 3, 'obra' => 4, 'reuniao' => 5][visitaTipo($v)] ?? 1;
 }
 
 function ordenarVisitas(array &$lista) {
@@ -255,17 +279,20 @@ $n_chamadas_novas = count(array_filter($chamadas, fn($c) => $c['estado'] === 'No
 
 // FUNÇÃO AUXILIAR PARA GERAR O CONTEXTO VISUAL
 function gerarContextoVisita($v) {
-    if (!empty($v['id_obra'])) {
-        if (stripos($v['assunto'], 'Reunião') !== false) {
+    $tipo_v = visitaTipo($v);
+    if ($tipo_v === 'obra' || $tipo_v === 'reuniao') {
+        if ($tipo_v === 'reuniao') {
             return '<span class="context-badge" style="background:#fff3e0; color:#e67e22; border-color:#ffe0b2;"><i class="fa-solid fa-people-group"></i> Reunião de Obra</span><br><span style="font-size:11px; color:#7f8c8d;">Obra: [' . htmlspecialchars($v['referencia_obra']) . '] ' . htmlspecialchars($v['nome_obra']) . '</span>';
         } else {
             return '<span class="context-badge" style="background:#e8f5e9; color:#27ae60; border-color:#c8e6c9;"><i class="fa-solid fa-helmet-safety"></i> Acompanhamento Obra</span><br><span style="font-size:11px; color:#7f8c8d;">Obra: [' . htmlspecialchars($v['referencia_obra']) . '] ' . htmlspecialchars($v['nome_obra']) . '</span>';
         }
-    } elseif (!empty($v['id_orcamento'])) {
+    } elseif ($tipo_v === 'orcamento') {
         return '<span class="context-badge" style="background:#e3f2fd; color:#2980b9; border-color:#bbdefb;"><i class="fa-solid fa-file-invoice"></i> Acompanhamento Orçamento</span><br><span style="font-size:11px; color:#7f8c8d;">Orç: [' . htmlspecialchars($v['numero_orcamento']) . ']</span>';
     } else {
         global $LEV_AREAS, $LEV_GRUPOS;
-        $html = '<span class="context-badge" style="background:#fdf2f2; color:#e84393; border-color:#fadbd8;"><i class="fa-solid fa-handshake"></i> Visita Comercial</span>';
+        $html = ($tipo_v === 'reuniao_empresa')
+            ? '<span class="context-badge" style="background:#f3e8ff; color:#7c3aed; border-color:#e9d5ff;"><i class="fa-solid fa-people-arrows"></i> Reunião na Empresa</span>'
+            : '<span class="context-badge" style="background:#fdf2f2; color:#e84393; border-color:#fadbd8;"><i class="fa-solid fa-handshake"></i> Visita Comercial</span>';
         if (!empty($v['lev_areas'])) {
             $html .= '<div class="lev-tags">';
             foreach (explode(',', $v['lev_areas']) as $ak) {
@@ -285,7 +312,10 @@ function gerarContextoVisita($v) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Visitas Comerciais - Gestão MAB</title>
+    <title>Visitas e Reuniões - Gestão MAB</title>
+    <!-- REGRA DE OURO 8: ícone MAB no separador -->
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         * { font-family: system-ui, -apple-system, sans-serif; box-sizing: border-box; }
@@ -321,6 +351,11 @@ function gerarContextoVisita($v) {
         .alert-sucesso { background: #e8f5e9; color: #2e7d32; border: 1px solid #c8e6c9; }
 
         /* TABS (SEPARADORES) */
+        .filtro-tipo { display: flex; gap: 8px; flex-wrap: wrap; margin: -8px 0 16px; }
+        .ft-btn { border: 1px solid #e1e5ea; background: #fff; color: #576574; border-radius: 30px; padding: 7px 14px; font-weight: 700; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+        .ft-btn.ativo { background: #2c3e50; border-color: #2c3e50; color: #fff; }
+        .btn-reuniao { background: #fff !important; color: #7c3aed !important; border: 1px solid #7c3aed !important; }
+        .btn-reuniao:hover { background: #7c3aed !important; color: #fff !important; }
         .tabs { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid #e1e5ea; padding-bottom: 0px; }
         .tab-btn { background: transparent; color: #7f8c8d; font-weight: 700; font-size: 15px; padding: 12px 20px; border: none; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; transition: 0.2s; display: flex; align-items: center; gap: 8px; }
         .tab-btn:hover { color: #2c3e50; }
@@ -469,16 +504,25 @@ function gerarContextoVisita($v) {
         <?php endif; ?>
 
         <div class="header-box">
-            <h1>Visitas Comerciais e Orçamentos</h1>
+            <h1>Visitas e Reuniões Comerciais</h1>
             <div class="header-acoes">
                 <button type="button" class="btn-chamada" onclick="abrirChamada()"><i class="fa-solid fa-phone-volume"></i> Registar Chamada</button>
-                <a href="visita_form.php" class="btn-novo"><i class="fa-solid fa-plus"></i> Novo Registo</a>
+                <a href="visita_form.php?tipo=reuniao_empresa" class="btn-novo btn-reuniao"><i class="fa-solid fa-people-arrows"></i> Nova Reunião</a>
+                <a href="visita_form.php" class="btn-novo"><i class="fa-solid fa-plus"></i> Nova Visita</a>
             </div>
         </div>
         <div class="tabs">
             <button class="tab-btn<?= $tab_ativa === 'pendentes' ? ' active' : '' ?>" onclick="switchTab('pendentes', this)"><i class="fa-regular fa-clock"></i> Por Processar <span class="tab-count"><?= count($visitas_pendentes) ?></span></button>
             <button class="tab-btn<?= $tab_ativa === 'chamadas' ? ' active' : '' ?>" onclick="switchTab('chamadas', this)"><i class="fa-solid fa-phone-volume"></i> Chamadas Recebidas <span class="tab-count<?= $n_chamadas_novas ? '' : ' cinza' ?>"><?= $n_chamadas_novas ?></span></button>
             <button class="tab-btn<?= $tab_ativa === 'processadas' ? ' active' : '' ?>" onclick="switchTab('processadas', this)"><i class="fa-solid fa-check-double"></i> Histórico (Fechadas)</button>
+        </div>
+
+        <!-- FILTRO POR TIPO (Por processar e Histórico) -->
+        <div class="filtro-tipo" id="filtroTipo"<?= $tab_ativa === 'chamadas' ? ' style="display:none;"' : '' ?>>
+            <button type="button" class="ft-btn ativo" data-tipo="">Todos</button>
+            <button type="button" class="ft-btn" data-tipo="cliente"><i class="fa-solid fa-handshake"></i> Visitas</button>
+            <button type="button" class="ft-btn" data-tipo="reuniao_empresa"><i class="fa-solid fa-people-arrows"></i> Reuniões</button>
+            <button type="button" class="ft-btn" data-tipo="orcamento"><i class="fa-solid fa-file-invoice"></i> Acomp. orçamento</button>
         </div>
 
         <!-- TAB: PENDENTES -->
@@ -503,7 +547,7 @@ function gerarContextoVisita($v) {
                                         $hora_formatada = date('H:i', strtotime($v['hora_visita']));
                                         $datetime_txt = $data_formatada . ' às ' . $hora_formatada;
                                     ?>
-                                    <tr>
+                                    <tr class="linha-visita" data-tipo="<?= visitaTipo($v) ?>">
                                         <td class="col-pc" data-label="Data" style="font-weight:600; color: #e84393;"><?= $datetime_txt ?></td>
 
                                         <td data-label="Cliente">
@@ -586,9 +630,9 @@ function gerarContextoVisita($v) {
                                         <div class="acoes" style="justify-content: flex-end;">
                                             <?php if ($is_admin && $ch['estado'] === 'Nova'): ?>
                                                 <a href="visita_form.php?contacto=<?= (int)$ch['id'] ?>" class="btn-converter" title="Converter em visita (abre a visita já preenchida)"><i class="fa-solid fa-arrow-right-to-bracket"></i> Converter</a>
-                                                <form method="POST" style="display:inline;"><input type="hidden" name="id_chamada" value="<?= (int)$ch['id'] ?>"><button type="submit" name="estado_chamada" value="Arquivada" class="btn-arquivar" title="Arquivar (sem interesse / resolvida por telefone)"><i class="fa-solid fa-box-archive"></i></button></form>
+                                                <form method="POST" style="display:inline;"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>"><input type="hidden" name="id_chamada" value="<?= (int)$ch['id'] ?>"><button type="submit" name="estado_chamada" value="Arquivada" class="btn-arquivar" title="Arquivar (sem interesse / resolvida por telefone)"><i class="fa-solid fa-box-archive"></i></button></form>
                                             <?php elseif ($is_admin && $ch['estado'] === 'Arquivada'): ?>
-                                                <form method="POST" style="display:inline;"><input type="hidden" name="id_chamada" value="<?= (int)$ch['id'] ?>"><button type="submit" name="estado_chamada" value="Nova" class="btn-arquivar" title="Reabrir"><i class="fa-solid fa-rotate-left"></i></button></form>
+                                                <form method="POST" style="display:inline;"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>"><input type="hidden" name="id_chamada" value="<?= (int)$ch['id'] ?>"><button type="submit" name="estado_chamada" value="Nova" class="btn-arquivar" title="Reabrir"><i class="fa-solid fa-rotate-left"></i></button></form>
                                             <?php elseif ($ch['estado'] === 'Convertida' && !empty($ch['id_visita'])): ?>
                                                 <a href="visita_form.php?id=<?= (int)$ch['id_visita'] ?>" class="btn-edit" title="Abrir a visita"><i class="fa-solid fa-eye"></i></a>
                                             <?php endif; ?>
@@ -632,7 +676,7 @@ function gerarContextoVisita($v) {
                                 <?php foreach ($visitas_processadas_agrupadas as $cliente => $visitas_cliente): ?>
 
                                     <!-- LINHA DE AGRUPAMENTO (CLIENTE) -->
-                                    <tr class="group-header">
+                                    <tr class="group-header grupo-cliente">
                                         <td colspan="5">
                                             <i class="fa-solid fa-building" style="color: #95a5a6; margin-right: 8px;"></i> <?= htmlspecialchars($cliente) ?>
                                             <span style="float: right; font-size: 11px; color: #7f8c8d; font-weight: 600; padding-top:2px;"><?= count($visitas_cliente) ?> registo(s)</span>
@@ -646,7 +690,7 @@ function gerarContextoVisita($v) {
                                             $hora_formatada = date('H:i', strtotime($v['hora_visita']));
                                             $datetime_txt = $data_formatada . ' às ' . $hora_formatada;
                                         ?>
-                                        <tr>
+                                        <tr class="linha-visita" data-tipo="<?= visitaTipo($v) ?>">
                                             <td class="col-pc" data-label="Data" style="font-weight:600; color: #7f8c8d;"><?= $datetime_txt ?></td>
 
                                             <td data-label="Contexto">
@@ -686,6 +730,7 @@ function gerarContextoVisita($v) {
             <p>Tem a certeza que deseja apagar o registo selecionado?</p>
 
             <form method="POST">
+                <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="apagar_id" id="input_apagar_id">
                 <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required>
 
@@ -703,6 +748,7 @@ function gerarContextoVisita($v) {
             <h3 style="color:#e84393; margin:0 0 4px;" id="ch_titulo"><i class="fa-solid fa-phone-volume"></i> Registar Chamada</h3>
             <p style="font-size:12px; color:#7f8c8d; margin:0;">Possível cliente que ligou. Depois é convertido em visita.</p>
             <form method="POST" class="form-ch" autocomplete="off">
+                <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="gravar_chamada" value="1">
                 <input type="hidden" name="id_chamada" id="ch_id" value="">
                 <div class="linha2">
@@ -728,6 +774,7 @@ function gerarContextoVisita($v) {
             <h3 style="color:#e84393; margin-top:0;"><i class="fa-solid fa-triangle-exclamation"></i> Apagar Chamada</h3>
             <p>Tem a certeza que deseja apagar esta chamada?</p>
             <form method="POST">
+                <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="apagar_chamada_id" id="input_apagar_chamada_id">
                 <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required>
                 <div class="modal-btns">
@@ -747,7 +794,21 @@ function gerarContextoVisita($v) {
             document.addEventListener('click', function () { menu.classList.remove('aberto'); });
         })();
 
+        // Filtro por tipo: Visitas / Reuniões / Acompanhamento de orçamento
+        document.querySelectorAll('.ft-btn').forEach(b => b.addEventListener('click', function () {
+            document.querySelectorAll('.ft-btn').forEach(x => x.classList.toggle('ativo', x === b));
+            const t = b.dataset.tipo;
+            document.querySelectorAll('tr.linha-visita').forEach(tr => tr.style.display = (!t || tr.dataset.tipo === t) ? '' : 'none');
+            // No histórico, o nome do cliente só aparece se tiver registos visíveis
+            document.querySelectorAll('tr.grupo-cliente').forEach(g => {
+                let n = g.nextElementSibling, vis = false;
+                while (n && !n.classList.contains('grupo-cliente')) { if (n.classList.contains('linha-visita') && n.style.display !== 'none') vis = true; n = n.nextElementSibling; }
+                g.style.display = vis ? '' : 'none';
+            });
+        }));
+
         function switchTab(tabId, btn) {
+            const ft = document.getElementById('filtroTipo'); if (ft) ft.style.display = (tabId === 'chamadas') ? 'none' : '';
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
 
@@ -783,6 +844,7 @@ function gerarContextoVisita($v) {
         function fecharModal(id) { document.getElementById(id).classList.remove('show'); }
 
         window.onclick = function(e) {
+            if (!e.target) return;
             if (e.target.id === 'modalApagar') fecharModalApagar();
             if (e.target.id === 'modalChamada') fecharModal('modalChamada');
             if (e.target.id === 'modalApagarChamada') fecharModal('modalApagarChamada');

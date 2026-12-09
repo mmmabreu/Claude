@@ -15,6 +15,8 @@ if (!isset($_SESSION['user_id'])) {
 require_once 'db.php';
 require_once('fpdf/fpdf.php');
 require_once 'levantamento_def.php';
+require_once 'visitas_comum.php';
+visitasMigrarTipo($pdo);
 
 // REGRA DE OURO 2: Acesso restrito pela matriz de permissões (as mesmas da ficha da visita)
 $perfil_user = $_SESSION['perfil'] ?? '';
@@ -333,7 +335,12 @@ class PDF extends FPDF {
 $contexto = 'Visita Comercial / Angariação';
 $titulo_tipo = 'VISITA COMERCIAL';
 $titulo_notas = 'NOTAS E DETALHES DA VISITA';
-if (!empty($doc['id_obra'])) {
+$reuniao_empresa = (visitaTipo($doc) === 'reuniao_empresa');
+if ($reuniao_empresa) {
+    $contexto = 'Reunião Comercial nas instalações da m.Abreu';
+    $titulo_tipo = 'REUNIÃO COMERCIAL';
+    $titulo_notas = 'NOTAS DA REUNIÃO';
+} elseif (!empty($doc['id_obra'])) {
     if (stripos($doc['assunto'], 'Reunião') !== false) {
         $contexto = 'Reunião Referente à Obra [' . $doc['referencia_obra'] . '] ' . $doc['nome_obra'];
         $titulo_tipo = 'REUNIÃO DE OBRA';
@@ -372,7 +379,9 @@ $pdf->DrawRow('Cliente:', $doc['cliente_nome']);
 $pdf->DrawRow('NIF Cliente:', $doc['cliente_nif'] ?: 'N/D', 'Telefone:', $doc['cliente_telefone'] ?: 'N/D');
 
 // Morada do Cliente
-if (!empty($morada_cli)) {
+if ($reuniao_empresa) {
+    $pdf->DrawRow('Local:', 'Instalações m.Abreu (reunião na empresa)');
+} elseif (!empty($morada_cli)) {
     $pdf->DrawRow('Morada:', $morada_cli);
 }
 

@@ -90,7 +90,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['btn_login']) && !isset
             // Suporte a migração suave de passwords antigas em texto simples
             $is_plain_text = !str_starts_with($user['password'], '$');
 
-            if ($is_plain_text && $password === $user['password']) {
+            if ($is_plain_text && hash_equals((string)$user['password'], (string)$password)) {
                 // Migração: converter para hash na primeira autenticação
                 $hash = password_hash($password, PASSWORD_DEFAULT);
                 $pdo->prepare("UPDATE utilizadores SET password = :p WHERE id = :id")
@@ -143,7 +143,9 @@ if (isset($_SESSION['user_id'])):
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Painel Central - Gestão MAB</title>
-    <link rel="icon" href="favicon.ico" type="image/x-icon">
+    <!-- REGRA DE OURO 8: ícone MAB no separador -->
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         * { font-family: system-ui, -apple-system, sans-serif; box-sizing: border-box; }
@@ -230,8 +232,8 @@ if (isset($_SESSION['user_id'])):
             <?php if ($is_admin || in_array('visitas', $meus_acessos)): ?>
             <a href="visitas.php" class="card-modulo c-visitas">
                 <div class="icon-wrapper"><i class="fa-solid fa-calendar-check"></i></div>
-                <h3>Visitas</h3>
-                <p>Registo de deslocações e vistoriamentos prévios.</p>
+                <h3>Visitas e Reuniões</h3>
+                <p>Visitas comerciais, reuniões na empresa e chamadas recebidas.</p>
             </a>
             <?php endif; ?>
 
@@ -330,7 +332,9 @@ if (isset($_SESSION['user_id'])):
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Acesso ao sistema de gestão MAB.">
     <title>Acesso - Gestão MAB</title>
-    <link rel="icon" href="favicon.ico" type="image/x-icon">
+    <!-- REGRA DE OURO 8: ícone MAB no separador -->
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         body { font-family: system-ui, -apple-system, sans-serif; background-color: #f7f9fc; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
