@@ -13,6 +13,12 @@ if (file_exists('functions.php')) {
 } else { 
     function registrarLog($pdo, $acao, $modulo) { return true; } 
 }
+if (!function_exists('gerar_csrf_token')) {
+    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
+    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
+}
+require_once 'servicos_comum.php';
+servicosMigrar($pdo);
 
 $perfil_user = $_SESSION['perfil'] ?? '';
 $user_id_atual = $_SESSION['user_id'];
@@ -41,22 +47,31 @@ if (isset($_GET['editado'])) {
 }
 
 // LÓGICA DE APAGAR REGISTO COM PASSWORD DE SEGURANÇA
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['apagar_id'])) {
-    $id_apagar = (int)$_POST['apagar_id'];
-    $pass_introduzida = $_POST['pass_seguranca'] ?? '';
+// REGRA DE OURO 7: token CSRF; nunca perder dados: cópia em servicos_arquivo (as fotos ficam em imagens/)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['apagar_id']) && !validar_csrf_token($_POST['csrf_token'] ?? '')) {
+    $mensagem = "A sessão expirou ou o pedido não é válido. Atualize a página e tente de novo.";
+    $tipo_mensagem = "erro";
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['apagar_id'])) {
+    $id_apagar = (int)filter_input(INPUT_POST, 'apagar_id', FILTER_VALIDATE_INT);
+    $pass_introduzida = (string)($_POST['pass_seguranca'] ?? '');
 
     $stmt_pass = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave = 'password_apagar' LIMIT 1");
     $stmt_pass->execute();
-    $pass_config = $stmt_pass->fetchColumn();
+    $pass_config = (string)$stmt_pass->fetchColumn();
 
-    if ($pass_introduzida === $pass_config && !empty($pass_config)) {
+    if ($pass_introduzida !== '' && $pass_config !== '' && hash_equals($pass_config, $pass_introduzida)) {
         try {
+            servicosCriarArquivo($pdo);
+            $pdo->beginTransaction();
+            if (!servicosArquivar($pdo, $id_apagar, 'apagado')) throw new Exception('O serviço já não existe.');
             $stmt_del = $pdo->prepare("DELETE FROM servicos WHERE id = ?");
             $stmt_del->execute([$id_apagar]);
-            registrarLog($pdo, "Apagou Serviço #$id_apagar", "Serviços");
-            $mensagem = "Serviço apagado com sucesso!";
+            $pdo->commit();
+            registrarLog($pdo, "Apagou Serviço #$id_apagar (cópia em servicos_arquivo)", "Serviços");
+            $mensagem = "Serviço apagado. Fica guardada uma cópia no arquivo.";
             $tipo_mensagem = "sucesso";
         } catch (Exception $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
             $mensagem = "Erro ao apagar serviço.";
             $tipo_mensagem = "erro";
         }
@@ -97,7 +112,7 @@ if (!$is_admin) {
 }
 
 // BUSCAR SERVIÇOS
-$sql = "SELECT s.id, s.data_servico, s.trabalho_realizado, s.em_garantia, s.faturado, s.fatura_num, 
+$sql = "SELECT s.id, s.data_servico, s.trabalho_realizado, s.em_garantia, s.faturado, s.fatura_num, s.assistencia_remota, s.fotos, 
                c.nome AS cliente_nome, u1.nome AS colab1_nome, u2.nome AS colab2_nome
         FROM servicos s 
         LEFT JOIN clientes c ON s.id_cliente = c.id 
@@ -151,9 +166,12 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
         $trabalho = "<span class='truncate' title='" . htmlspecialchars($s['trabalho_realizado']) . "'>" . htmlspecialchars($s['trabalho_realizado']) . "</span>";
         
         $info = "<div class='badge-container'>";
+        if (!empty($s['assistencia_remota'])) $info .= "<span class='badge badge-remoto'><i class='fa-solid fa-headset'></i> Remoto</span>";
+        $n_fotos = count(servicosFotos($s));
+        if ($n_fotos) $info .= "<span class='badge badge-fotos' title='Fotografias'><i class='fa-solid fa-camera'></i> " . $n_fotos . "</span>";
         if (!empty($s['em_garantia'])) $info .= "<span class='badge badge-garantia'><i class='fa-solid fa-shield-halved'></i> Garantia</span>";
         if (!empty($s['faturado'])) $info .= "<span class='badge badge-fatura'><i class='fa-solid fa-file-invoice-dollar'></i> " . htmlspecialchars($s['fatura_num'] ?: 'Faturado') . "</span>";
-        if (empty($s['em_garantia']) && empty($s['faturado'])) $info .= "<span style='color: #bdc3c7; font-size: 12px; font-style: italic;'>---</span>";
+        if (empty($s['em_garantia']) && empty($s['faturado']) && empty($s['assistencia_remota']) && !$n_fotos) $info .= "<span style='color: #bdc3c7; font-size: 12px; font-style: italic;'>---</span>";
         $info .= "</div>";
 
         $acoes = "<div class='acoes' style='justify-content: center;'>
@@ -182,6 +200,9 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Lista de Serviços - Gestão MAB</title>
+    <!-- REGRA DE OURO 8: ícone MAB no separador -->
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         * { font-family: system-ui, -apple-system, sans-serif; box-sizing: border-box; }
@@ -213,7 +234,13 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
         .user-avatar { background: #e74c3c; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-size: 14px; border: 2px solid #fadbd8; }
         
         .dropdown-content { display: none; position: absolute; right: 0; top: 100%; background: #fff; min-width: 180px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); border-radius: 8px; border: 1px solid #f1f2f6; overflow: hidden; margin-top: 5px; z-index: 200;}
-        .user-menu:hover .dropdown-content { display: block; }
+        .user-menu.aberto .dropdown-content { display: block; }
+        @media (hover: hover) { .user-menu:hover .dropdown-content { display: block; } }
+        .topbar-right { gap: 12px !important; }
+        .btn-voltar { width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 1px solid #e8ecf1; color: #576574; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-size: 16px; transition: all 0.2s ease; box-shadow: 0 2px 6px rgba(0,0,0,0.04); flex-shrink: 0; }
+        .btn-voltar:hover { background: #eef2f6; color: #34495e; transform: translateX(-2px); }
+        .badge-remoto { background: #eaf4fc; color: #2471a3; border: 1px solid #d6eaf8; }
+        .badge-fotos { background: #f4f6f7; color: #576574; border: 1px solid #e5e8e8; }
         .dropdown-content a { color: #576574; padding: 12px 20px; text-decoration: none; display: block; font-size: 14px; }
         .dropdown-content a:hover { background: #fdf2f2; color: #b32a2a; }
         
@@ -306,23 +333,11 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
 <body>
 
     <header class="topbar">
-        <div class="topbar-left"><a href="index.php"><img src="mab.png" alt="MAB" class="logo"></a></div>
-        <div class="topbar-center">
-            <a href="index.php" class="nav-icon" title="Início"><i class="fa-solid fa-house"></i></a>
-            <?php if ($is_admin || in_array('clientes', $meus_acessos)): ?><a href="clientes.php" class="nav-icon i-clientes" title="Clientes"><i class="fa-solid fa-users"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('visitas', $meus_acessos)): ?><a href="visitas.php" class="nav-icon i-visitas" title="Visitas"><i class="fa-solid fa-calendar-check"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('servicos', $meus_acessos)): ?><a href="servicos.php" class="nav-icon i-servicos active" title="Serviços"><i class="fa-solid fa-screwdriver-wrench"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('obras', $meus_acessos)): ?><a href="obras.php" class="nav-icon i-obras" title="Obras"><i class="fa-solid fa-helmet-safety"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('relatorios', $meus_acessos)): ?><a href="relatorios.php" class="nav-icon i-relatorios" title="Relatórios de Obra"><i class="fa-solid fa-clipboard-list"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('orcamentos', $meus_acessos)): ?><a href="orcamentos.php" class="nav-icon i-orcamentos" title="Orçamentos"><i class="fa-solid fa-file-invoice"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('termos', $meus_acessos)): ?><a href="termos.php" class="nav-icon i-termos" title="Termos"><i class="fa-solid fa-file-signature"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('equipa', $meus_acessos)): ?><a href="utilizadores.php" class="nav-icon i-equipa" title="Equipa"><i class="fa-solid fa-id-card-clip"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('configuracoes', $meus_acessos)): ?><a href="configuracoes.php" class="nav-icon i-config" title="Configurações"><i class="fa-solid fa-gear"></i></a><?php endif; ?>
-        </div>
+        <div class="topbar-left"><a href="index.php" title="Página inicial"><img src="mab.png" alt="MAB" class="logo"></a></div>
         <div class="topbar-right">
-            <a href="index.php" class="btn-back" title="Voltar"><i class="fa-solid fa-arrow-left"></i></a>
+            <a href="index.php" class="btn-voltar" title="Voltar" aria-label="Voltar"><i class="fa-solid fa-arrow-left"></i></a>
             <div class="user-menu">
-                <button class="user-btn">
+                <button type="button" class="user-btn">
                     <div class="user-avatar"><i class="fa-solid fa-user"></i></div>
                     <?= htmlspecialchars($primeiro_nome) ?>
                     <i class="fa-solid fa-caret-down" style="font-size: 12px; color: #95a5a6;"></i>
@@ -399,6 +414,7 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
             <h3 style="color:#b32a2a; margin-top:0;"><i class="fa-solid fa-triangle-exclamation"></i> Apagar Serviço</h3>
             <p>Tem a certeza que deseja apagar o serviço <strong>#<span id="display_id_apagar"></span></strong>?</p>
             <form method="POST">
+                <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
                 <input type="hidden" name="apagar_id" id="input_apagar_id">
                 <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required>
                 <div class="modal-btns">
@@ -433,9 +449,16 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
         }
 
         window.onclick = function(e) {
-            if (e.target.id === 'modalApagar') fecharModalApagar();
-            else if (e.target.id === 'modalImprimir') fecharModalImprimir();
-        }
+            if (e.target && e.target.id === 'modalApagar') fecharModalApagar();
+            else if (e.target && e.target.id === 'modalImprimir') fecharModalImprimir();
+        };
+
+        // Menu do utilizador: abre com um toque em ecrãs táteis
+        (function () {
+            const menu = document.querySelector('.user-menu'); if (!menu) return;
+            menu.querySelector('.user-btn').addEventListener('click', function (e) { e.stopPropagation(); menu.classList.toggle('aberto'); });
+            document.addEventListener('click', function () { menu.classList.remove('aberto'); });
+        })();
     </script>
 </body>
 </html>
