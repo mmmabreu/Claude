@@ -15,6 +15,15 @@ if (!isset($_SESSION['user_id'])) {
     die("Acesso negado."); 
 }
 
+// REGRA DE OURO 2: Acesso restrito pela matriz de permissões (os mesmos módulos da lista de termos)
+$perfil_acesso = $_SESSION['perfil'] ?? '';
+if (!in_array($perfil_acesso, ['admin', 'administrativo'])) {
+    $st_perm = $pdo->prepare("SELECT modulo FROM permissoes WHERE grupo = ? AND pode_aceder = 1");
+    $st_perm->execute([$perfil_acesso]);
+    $mods = $st_perm->fetchAll(PDO::FETCH_COLUMN);
+    if (!in_array('termos', $mods) && !in_array('termos_eletrico', $mods)) { ob_end_clean(); die("Acesso negado."); }
+}
+
 // 3. REGRA DE OURO: Validação rigorosa dos parâmetros de entrada (GET)
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 $tipo = $_GET['tipo'] ?? 'termo_execucao';
@@ -558,6 +567,77 @@ elseif ($tipo === 'declaracao_mono_tri' || $tipo === 'declaracao_tri_mono') {
     ob_end_clean();
     $nome_doc = $is_mono_tri ? 'Mono_Tri' : 'Tri_Mono';
     $pdf->Output('I', 'Declaracao_' . $nome_doc . '_' . pt($doc['obra_nome']) . '.pdf');
+}
+// =========================================================================
+// DECLARAÇÃO DE CONFORMIDADE DA EXECUÇÃO (Anexo 2, DGEG — art.º 7.º do DL 96/2017)
+// Base: DC.pdf na raiz do servidor (secções 2a e 2b já vêm preenchidas no modelo, com as assinaturas).
+// Preenchem-se por cima: 1 Promotor, 3 Imóvel, 4 Instalação (NIP, CPE, com projeto, nova) e as datas.
+// Coordenadas em mm, medidas no próprio DC.pdf (A4 vertical).
+// =========================================================================
+elseif ($tipo === 'declaracao_conformidade') {
+
+    try {
+        $pdf->setSourceFile('DC.pdf');
+        $templateId = $pdf->importPage(1);
+    } catch (Exception $e) {
+        ob_end_clean();
+        die("Erro: não foi possível abrir o modelo DC.pdf. Confirme que está na raiz do servidor e que é a versão compatível "
+          . "(os PDFs criados com «Microsoft Print to PDF» têm de ser convertidos para poderem ser usados como modelo).");
+    }
+    $pdf->useTemplate($templateId, 0, 0, 210);
+
+    // Escreve o texto numa célula do formulário (centrado na vertical). Se não couber, reduz a letra
+    // até 6 pt; se mesmo assim não couber, divide em duas linhas.
+    $celula = function ($x, $y, $w, $texto, $alinh = 'L') use ($pdf) {
+        $txt = pt(trim(preg_replace('/\s+/', ' ', (string)$texto)));
+        if ($txt === '') return;
+        $tam = 9;
+        $pdf->SetFont('Arial', '', $tam);
+        while ($tam > 6 && $pdf->GetStringWidth($txt) > $w - 1.5) { $tam -= 0.5; $pdf->SetFont('Arial', '', $tam); }
+        if ($pdf->GetStringWidth($txt) <= $w - 1.5) {
+            $pdf->SetXY($x, $y); $pdf->Cell($w, 5.2, $txt, 0, 0, $alinh);
+        } else {
+            $pdf->SetFont('Arial', '', 6);
+            $pdf->SetXY($x, $y + 0.1); $pdf->MultiCell($w, 2.5, $txt, 0, $alinh);
+        }
+        $pdf->SetFont('Arial', '', 9);
+    };
+
+    // 1 — Promotor / Entidade Exploradora (o cliente do termo)
+    $celula(44.2, 49.8, 140.7, $doc['cliente_nome']);
+    $celula(44.2, 55.0, 22.9, $doc['cliente_telefone']);
+    $celula(82.6, 55.0, 64.8, $doc['cliente_email']);
+    $celula(162.6, 55.0, 22.3, $doc['cliente_nif']);
+
+    // 3 — Identificação do imóvel
+    $celula(44.9, 160.2, 140.0, $doc['morada']);
+    $celula(44.9, 165.4, 140.0, $doc['freguesia']);
+    $celula(44.9, 170.6, 60.3, $doc['concelho']);
+    $celula(122.7, 170.6, 62.2, $doc['distrito']);
+    $celula(71.4, 175.7, 113.5, $doc['tipo_estabelecimento']);
+
+    // 4 — Identificação da instalação elétrica (todas as instalações do termo)
+    $nips = array_values(array_unique(array_filter(array_map('trim', array_column($instalacoes, 'nip')))));
+    $cpes = array_values(array_unique(array_filter(array_map('trim', array_column($instalacoes, 'cpe')))));
+    $celula(44.5, 190.6, 50.5, implode(', ', $nips));
+    $celula(44.5, 195.8, 100.6, implode(', ', $cpes));
+    $pdf->SetFont('Arial', 'B', 10);
+    if (($doc['com_projeto'] ?? '') === 'Sim') { $pdf->SetXY(137.6, 190.6); $pdf->Cell(7.2, 5.2, 'X', 0, 0, 'C'); }
+    if (($doc['instalacao_nova_existente'] ?? '') === 'Nova') { $pdf->SetXY(178.1, 190.6); $pdf->Cell(6.8, 5.2, 'X', 0, 0, 'C'); }
+
+    // Datas (sobre os traços «__ / __ / ____»): técnico responsável e entidade instaladora
+    $ts = strtotime($doc['data_emissao'] ?: 'now');
+    $dia = date('d', $ts); $mes = date('m', $ts); $ano = date('Y', $ts);
+    $pdf->SetFont('Arial', '', 9);
+    foreach ([[28.6, 32.1, 35.0, 38.6, 41.5, 48.5, 239.2], [108.9, 112.4, 115.3, 118.9, 121.8, 128.9, 230.6]] as $d) {
+        [$d0, $d1, $m0, $m1, $a0, $a1, $yy] = $d;
+        $pdf->SetXY($d0, $yy); $pdf->Cell($d1 - $d0, 4, $dia, 0, 0, 'C');
+        $pdf->SetXY($m0, $yy); $pdf->Cell($m1 - $m0, 4, $mes, 0, 0, 'C');
+        $pdf->SetXY($a0, $yy); $pdf->Cell($a1 - $a0, 4, $ano, 0, 0, 'C');
+    }
+
+    ob_end_clean();
+    $pdf->Output('I', 'Declaracao_Conformidade_' . pt($doc['obra_nome']) . '.pdf');
 }
 else {
     ob_end_clean();
