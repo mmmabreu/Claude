@@ -46,15 +46,15 @@ function orcArquivar($pdo, $id) {
     if (!$orc) throw new Exception('O orçamento já não existe.');
     $ler = function ($sql) use ($pdo, $id) { try { $q = $pdo->prepare($sql); $q->execute([$id]); return $q->fetchAll(PDO::FETCH_ASSOC); } catch (Exception $e) { return []; } };
     $extras = [
-        'observacoes' => $ler("SELECT * FROM orcamento_observacoes WHERE orcamento_id = ?"),
-        'inclui' => $ler("SELECT * FROM orcamento_inclui WHERE orcamento_id = ?"),
-        'nao_inclui' => $ler("SELECT * FROM orcamento_nao_inclui WHERE orcamento_id = ?"),
-        'planeamento' => $ler("SELECT * FROM planeamento_linhas WHERE orcamento_id = ?"),
+        'observacoes' => $ler("SELECT * FROM orcamento_observacoes WHERE orcamento_id = ? ORDER BY id ASC"),
+        'inclui' => $ler("SELECT * FROM orcamento_inclui WHERE orcamento_id = ? ORDER BY id ASC"),
+        'nao_inclui' => $ler("SELECT * FROM orcamento_nao_inclui WHERE orcamento_id = ? ORDER BY id ASC"),
+        'planeamento' => $ler("SELECT * FROM planeamento_linhas WHERE orcamento_id = ? ORDER BY id ASC"),
         'obras' => $ler("SELECT * FROM obras WHERE id_orcamento = ?"),
     ];
     $jf = JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
     $pdo->prepare("INSERT INTO orcamentos_arquivo (id_orcamento, numero_orcamento, dados_json, itens_json, extras_json, arquivado_por, arquivado_em) VALUES (?, ?, ?, ?, ?, ?, NOW())")
-        ->execute([$id, $orc['numero_orcamento'], json_encode($orc, $jf), json_encode($ler("SELECT * FROM orcamento_itens WHERE orcamento_id = ?"), $jf), json_encode($extras, $jf), (int)($_SESSION['user_id'] ?? 0)]);
+        ->execute([$id, $orc['numero_orcamento'], json_encode($orc, $jf), json_encode($ler("SELECT * FROM orcamento_itens WHERE orcamento_id = ? ORDER BY id ASC"), $jf), json_encode($extras, $jf), (int)($_SESSION['user_id'] ?? 0)]);
 }
 
 $perfil_user = $_SESSION['perfil'] ?? '';
@@ -246,8 +246,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_confirmar_duplica
             $stmt_seq = $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?");
             $stmt_seq->execute([$novo_numero, $novo_numero]);
 
-            // 4. Copiar Itens
-            $stmt_itens = $pdo->prepare("SELECT * FROM orcamento_itens WHERE orcamento_id = ?");
+            // 4. Copiar Itens (pela ordem em que estão no orçamento original)
+            $stmt_itens = $pdo->prepare("SELECT * FROM orcamento_itens WHERE orcamento_id = ? ORDER BY id ASC");
             $stmt_itens->execute([$id_orcamento_orig]);
             $itens = $stmt_itens->fetchAll(PDO::FETCH_ASSOC);
             if ($itens) {
@@ -271,7 +271,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_confirmar_duplica
             }
 
             // 5. Copiar Observações
-            $stmt_obs = $pdo->prepare("SELECT observacao FROM orcamento_observacoes WHERE orcamento_id = ?");
+            $stmt_obs = $pdo->prepare("SELECT observacao FROM orcamento_observacoes WHERE orcamento_id = ? ORDER BY id ASC");
             $stmt_obs->execute([$id_orcamento_orig]);
             $obs = $stmt_obs->fetchAll(PDO::FETCH_COLUMN);
             if ($obs) {
@@ -281,7 +281,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_confirmar_duplica
 
             // 6. Copiar Inclui e Não Inclui
             try {
-                $stmt_inc = $pdo->prepare("SELECT texto FROM orcamento_inclui WHERE orcamento_id = ?");
+                $stmt_inc = $pdo->prepare("SELECT texto FROM orcamento_inclui WHERE orcamento_id = ? ORDER BY id ASC");
                 $stmt_inc->execute([$id_orcamento_orig]);
                 $incs = $stmt_inc->fetchAll(PDO::FETCH_COLUMN);
                 if ($incs) {
@@ -289,7 +289,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_confirmar_duplica
                     foreach ($incs as $inc) $stmt_ins_inc->execute([$novo_id, $inc]);
                 }
 
-                $stmt_ninc = $pdo->prepare("SELECT texto FROM orcamento_nao_inclui WHERE orcamento_id = ?");
+                $stmt_ninc = $pdo->prepare("SELECT texto FROM orcamento_nao_inclui WHERE orcamento_id = ? ORDER BY id ASC");
                 $stmt_ninc->execute([$id_orcamento_orig]);
                 $nincs = $stmt_ninc->fetchAll(PDO::FETCH_COLUMN);
                 if ($nincs) {
