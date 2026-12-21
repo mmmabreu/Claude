@@ -1085,6 +1085,8 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
         .btn-renumerar .b-renum:hover { background: #7c3aed; }
         .btn-renumerar .b-renum small { font-weight: 600; opacity: .85; }
         .btn-renumerar .b-desel .so-pc { margin-left: -4px; }
+        .btn-renumerar .b-ordem { background: #7c3aed; color: #fff; border-left: 1px solid #a78bfa; }
+        .btn-renumerar .b-ordem:hover { background: #6d28d9; }
         .btn-renumerar .b-desel { background: #fff; color: #6d28d9; border-left: 1px solid #ddd6fe; }
         .btn-renumerar .b-desel:hover { background: #f5f3ff; }
         .floating-action-bar { position: fixed; bottom: 25px; right: 25px; background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); padding: 15px 30px; border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,0.1); display: flex; align-items: center; gap: 25px; z-index: 1000; border: 1px solid rgba(255,255,255,0.5); }
@@ -1470,6 +1472,8 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
 
             <div class="btn-renumerar" id="btnRenumerar">
                 <button type="button" class="b-renum" onclick="renumerarSelecionadas()" title="Numera as linhas escolhidas por ordem, a partir do número da 1ª"><i class="fa-solid fa-arrow-down-1-9"></i> Renumerar <small id="btnRenumerarInfo"></small></button>
+                <button type="button" class="b-ordem" onclick="ordenarSelecionadas(false)" title="Põe as linhas escolhidas por ordem do Ref./Artigo (1.2 antes de 1.10)"><i class="fa-solid fa-arrow-up-1-9"></i> Ordenar</button>
+                <button type="button" class="b-ordem" onclick="ordenarSelecionadas(true)" title="Inverte a ordem das linhas escolhidas"><i class="fa-solid fa-arrow-right-arrow-left fa-rotate-90"></i> Inverter</button>
                 <button type="button" class="b-desel" onclick="desselecionarTodas()" title="Tira o visto a todas as linhas"><i class="fa-solid fa-xmark"></i> Desselecionar <span class="so-pc">todas</span></button>
             </div>
             <div class="floating-action-bar">
@@ -2492,6 +2496,42 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
                 r.style.transition = 'background .6s'; r.style.background = '#ede9fe';
                 setTimeout(() => { r.style.background = ''; }, 700);
             });
+        }
+
+        // Ordena (pelo Ref./Artigo, ordem natural: 1.2 antes de 1.10) ou inverte as linhas escolhidas.
+        // As linhas escolhidas trocam de lugar só entre si: as outras ficam onde estão.
+        function ordenarSelecionadas(inverter) {
+            const tipo = document.getElementById('btnRenumerar').dataset.tipo || 'interno';
+            const tbody = document.querySelector((tipo === 'interno' ? '#tabelaItensInterno' : '#tabelaItensComercial') + ' tbody');
+            const todas = Array.from(tbody.children);
+            const lugares = [], escolhidas = [];
+            todas.forEach((r, i) => { const c = r.querySelector('.chk-select-row'); if (c && c.checked) { lugares.push(i); escolhidas.push(r); } });
+            if (escolhidas.length < 2) return;
+            let novas;
+            if (inverter) {
+                novas = escolhidas.slice().reverse();
+            } else {
+                const chave = r => ((r.querySelector('.artigo-input') || {}).value || '').trim();
+                const col = new Intl.Collator('pt', { numeric: true, sensitivity: 'base' });
+                // Ordem natural por partes ("2.10" depois de "2.9"); sem número ficam no fim, pela ordem atual
+                novas = escolhidas.map((r, i) => ({ r, i, k: chave(r) })).sort((a, b) => {
+                    if (!a.k !== !b.k) return a.k ? -1 : 1;
+                    const pa = a.k.split(/[.\s-]+/), pb = b.k.split(/[.\s-]+/);
+                    for (let j = 0; j < Math.max(pa.length, pb.length); j++) {
+                        if (pa[j] === undefined) return -1;
+                        if (pb[j] === undefined) return 1;
+                        const c = col.compare(pa[j], pb[j]);
+                        if (c) return c;
+                    }
+                    return a.i - b.i;
+                }).map(x => x.r);
+            }
+            // Volta a montar o tbody: cada lugar de uma linha escolhida recebe a linha seguinte da nova ordem
+            const resultado = todas.slice();
+            lugares.forEach((pos, k) => { resultado[pos] = novas[k]; });
+            resultado.forEach(r => tbody.appendChild(r));
+            novas.forEach(r => { r.style.transition = 'background .6s'; r.style.background = '#ede9fe'; setTimeout(() => { r.style.background = ''; }, 700); });
+            if (typeof calcularTudo === 'function') calcularTudo();
         }
 
         function moveSelectedRows(tipo, dir) {
