@@ -1111,6 +1111,33 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
         .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.6); z-index: 2000; justify-content: center; align-items: center; padding: 20px; backdrop-filter: blur(3px);}
         .modal.show { display: flex; animation: modalFadeIn 0.2s ease; }
         @keyframes modalFadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .ap-box { max-width: 1100px !important; text-align: left !important; padding: 24px !important; max-height: calc(100vh - 40px); display: flex; flex-direction: column; }
+        .ap-tit { margin: 0 0 10px; color: #b45309; font-size: 18px; }
+        .ap-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: #475569; }
+        .ap-chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
+        .ap-chk input { width: auto; margin: 0; }
+        #apResumo { font-weight: 700; color: #334155; }
+        .ap-legenda { font-size: 12px; color: #64748b; margin: 8px 0 10px; }
+        .ap-tabela-wrap { overflow: auto; border: 1px solid var(--border-color); border-radius: 10px; flex: 1; min-height: 120px; }
+        .ap-tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .ap-tabela th { position: sticky; top: 0; background: #f8fafc; text-align: left; font-size: 11px; text-transform: uppercase; color: #64748b; padding: 8px; border-bottom: 1px solid var(--border-color); z-index: 1; }
+        .ap-tabela td { padding: 7px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+        .ap-tabela td.n, .ap-tabela th.n { text-align: right; white-space: nowrap; }
+        .ap-tabela input[type=checkbox] { width: 16px; height: 16px; margin: 2px 0 0; }
+        .ap-tabela select { width: 100%; padding: 6px 8px; font-size: 13px; border-radius: 6px; }
+        .ap-tabela tr.sem td { color: #94a3b8; }
+        .ap-desig { color: #0f172a; }
+        .ap-conf { display: inline-block; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 20px; }
+        .ap-conf.alta { background: #dcfce7; color: #15803d; }
+        .ap-conf.media { background: #fef3c7; color: #b45309; }
+        .ap-conf.baixa { background: #f1f5f9; color: #64748b; }
+        .ap-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+        .ap-btns button { border: none; border-radius: 8px; padding: 11px 18px; font-weight: 700; cursor: pointer; font-family: inherit; }
+        .ap-cancel { background: #f1f5f9; color: #475569; }
+        .ap-ok { background: #f59e0b; color: #fff; }
+        .ap-ok:disabled { opacity: .5; cursor: default; }
+        tr.ap-aplicada td { transition: background .8s; background: #fef9c3 !important; }
+        @media (max-width: 768px) { .ap-tabela th:nth-child(2), .ap-tabela td:nth-child(2) { display: none; } }
         .modal-content { background: #fff; padding: 35px; border-radius: 16px; width: 100%; max-width: 420px; text-align: center; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25); border: 1px solid #e2e8f0; position: relative;}
         .modal-content input[type="password"], .modal-content input[type="text"] { width: 100%; padding: 14px; margin: 15px 0; border: 1px solid #cbd5e1; border-radius: 10px; box-sizing: border-box; font-size: 15px; }
         .close-btn { color: #94a3b8; font-size: 24px; cursor: pointer; font-weight: bold; background: none; border: none; padding: 0; line-height: 1; position: absolute; right: 20px; top: 20px;}
@@ -1329,6 +1356,9 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
                         <input type="file" id="csv_file" accept=".csv" style="display:none" onchange="importarCSV(this)">
                         <button type="button" class="btn-clear" style="margin:0; box-shadow:0 1px 2px rgba(0,0,0,0.02);" onclick="document.getElementById('csv_file').click()" title="Importa as linhas para o separador aberto (Detalhe Interno ou Resumo Comercial)">
                             <i class="fa-solid fa-file-csv" style="color:#10b981;"></i> Importar CSV
+                        </button>
+                        <button type="button" class="btn-clear" style="margin:0; box-shadow:0 1px 2px rgba(0,0,0,0.02);" onclick="abrirAutoPrecos()" title="Procura na Tabela de Preços o artigo de cada linha do Detalhe Interno e propõe os preços (revê antes de aplicar)">
+                            <i class="fa-solid fa-magnifying-glass-dollar" style="color:#f59e0b;"></i> Pesquisa de preços
                         </button>
                         <button type="button" class="btn-clear" style="margin:0; box-shadow:0 1px 2px rgba(0,0,0,0.02);" onclick="exportarCSV()" title="Exporta as linhas do separador aberto (Detalhe Interno ou Resumo Comercial)">
                             <i class="fa-solid fa-download" style="color:#3b82f6;"></i> Exportar CSV
@@ -1579,6 +1609,33 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
                 <button type="button" style="background:#fee2e2; color:#b91c1c; margin-right:auto;" onclick="limparComposicao()"><i class="fa-solid fa-eraser"></i> Retirar composição</button>
                 <button type="button" style="background:#f1f5f9; color:#475569;" onclick="fecharComposicao()">Cancelar</button>
                 <button type="button" style="background:#8b5cf6; color:#fff;" onclick="aplicarComposicao()"><i class="fa-solid fa-check"></i> Aplicar à linha</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PESQUISA AUTOMÁTICA DE PREÇOS (todas as linhas do Detalhe Interno) -->
+    <div class="modal" id="modalAutoPrecos">
+        <div class="modal-content ap-box">
+            <button type="button" class="close-btn" onclick="fecharAutoPrecos()">&times;</button>
+            <h3 class="ap-tit"><i class="fa-solid fa-magnifying-glass-dollar"></i> Pesquisa de preços na Tabela de Preços</h3>
+            <div class="ap-topo">
+                <label class="ap-chk"><input type="checkbox" id="apIncluirTodas" onchange="analisarAutoPrecos()"> Incluir linhas que já têm preço ou artigo</label>
+                <span id="apResumo"></span>
+            </div>
+            <div class="ap-legenda">
+                <span class="ap-conf alta">Alta</span> marcada para aplicar ·
+                <span class="ap-conf media">Média</span> / <span class="ap-conf baixa">Baixa</span> confirme o artigo e marque.
+                A designação da linha não é alterada; só o artigo, o preço de custo, o preço de venda e o tempo.
+            </div>
+            <div class="ap-tabela-wrap">
+                <table class="ap-tabela">
+                    <thead><tr><th style="width:34px;"><input type="checkbox" id="apTodas" onchange="document.querySelectorAll('.ap-sel').forEach(c => { if (!c.disabled) c.checked = this.checked; }); contarAutoPrecos();"></th><th style="width:70px;">Ref.</th><th>Linha do orçamento</th><th>Artigo da Tabela de Preços</th><th style="width:70px;">Confiança</th><th class="n" style="width:150px;">Custo · Venda · Tempo</th></tr></thead>
+                    <tbody id="apCorpo"></tbody>
+                </table>
+            </div>
+            <div class="ap-btns">
+                <button type="button" class="ap-cancel" onclick="fecharAutoPrecos()">Cancelar</button>
+                <button type="button" class="ap-ok" id="apAplicar" onclick="aplicarAutoPrecos()"><i class="fa-solid fa-check"></i> Aplicar às linhas marcadas</button>
             </div>
         </div>
     </div>
@@ -2414,6 +2471,161 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
             marcarFicha(row);
             calcular(pc || pv);
             return true;
+        }
+
+        // ================= PESQUISA AUTOMÁTICA DE PREÇOS =================
+        // Para cada linha do Detalhe Interno procura o artigo mais parecido na Tabela de Preços:
+        // compara as palavras da linha com as do artigo (descrição | referência | marca), ignora palavras
+        // genéricas («fornecimento e montagem de…») e exige que os números (ex.: 3G2,5, 16, 40A) coincidam.
+        const AP_IGNORAR = new Set(['de','da','do','das','dos','e','a','o','as','os','em','no','na','nos','nas','com','sem','para','por','p','c','tipo','ref','incl','incluindo','inclui','incluido','fornecimento','fornec','forn','montagem','instalacao','aplicacao','execucao','colocacao','assentamento','todos','todas','acessorios','necessarios','respetivos','respectivos','conforme','ate','un','und','vg','ml','m','m2','m3']);
+        function apNorm(t) {
+            return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/(\d)\.(\d)/g, '$1,$2');
+        }
+        // Números com unidade ficam só com o número (20mm = 20, 16A = 16, 30mA = 30); 3x2,5 = 3G2,5
+        const AP_UNIDADE = /^(\d+(?:,\d+)?)(mm2|mm|cm|m2|m|ka|ma|a|kw|w|kva|va|v|h|min|mod|modulos)$/;
+        function apTokens(t) {
+            const n = apNorm(t).replace(/(\d)\s*x\s*(\d)/g, '$1g$2');
+            return (n.match(/[a-z0-9]+(?:,[0-9]+)?/g) || [])
+                .map(x => { const m = x.match(AP_UNIDADE); return m ? m[1] : x; })
+                .filter(x => !AP_IGNORAR.has(x) && !['mm','mm2','cm','kw','kva','ma','ka','mod'].includes(x) && (x.length > 1 || /\d/.test(x)));
+        }
+        let apIndice = null;
+        function apIndiceTabela() {
+            if (apIndice) return apIndice;
+            apIndice = tabelaPrecosBD.map(item => {
+                const tk = apTokens([item.descricao, item.referencia, item.marca].join(' '));
+                return { item, tk, set: new Set(tk), ref: apNorm(item.referencia).replace(/[^a-z0-9]/g, ''), desc: apTokens(item.descricao).join(' ') };
+            });
+            return apIndice;
+        }
+        function apIgual(a, b) {
+            if (a === b) return true;
+            if (/\d/.test(a) || /\d/.test(b)) return false;          // números só contam se forem iguais
+            return a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a));
+        }
+        function apPontuar(tkLinha, linhaJunta, cand) {
+            if (!tkLinha.length || !cand.tk.length) return 0;
+            if (cand.desc && cand.desc === tkLinha.join(' ')) return 1;
+            if (cand.ref && cand.ref.length >= 4 && linhaJunta.indexOf(cand.ref) > -1) return 0.97;   // a linha traz a referência do artigo
+            let pesoL = 0, okL = 0, numFalta = 0;
+            tkLinha.forEach(t => {
+                const w = /\d/.test(t) ? 2 : 1; pesoL += w;
+                if (cand.set.has(t) || cand.tk.some(c => apIgual(t, c))) okL += w; else if (w === 2) numFalta++;
+            });
+            const descTk = cand.desc ? cand.desc.split(' ') : cand.tk;
+            let okI = 0;
+            descTk.forEach(c => { if (tkLinha.some(t => apIgual(t, c))) okI++; });
+            let sc = 0.75 * (okL / pesoL) + 0.25 * (okI / Math.max(1, descTk.length));
+            if (numFalta) sc *= Math.pow(0.6, numFalta);
+            // números do artigo que a linha não tem (ex.: artigo 3G1,5 para uma linha sem medida) também pesam
+            const numArt = descTk.filter(c => /\d/.test(c) && !tkLinha.includes(c)).length;
+            if (numArt) sc *= Math.pow(0.9, numArt);
+            return Math.min(0.96, sc);
+        }
+        function apCandidatos(desig) {
+            const tk = apTokens(desig);
+            const junta = apNorm(desig).replace(/[^a-z0-9]/g, '');
+            return apIndiceTabela().map(c => ({ item: c.item, sc: apPontuar(tk, junta, c) }))
+                .filter(x => x.sc >= 0.3).sort((a, b) => b.sc - a.sc).slice(0, 5);
+        }
+        function apNivel(sc) { return sc >= 0.75 ? 'alta' : (sc >= 0.55 ? 'media' : 'baixa'); }
+        let apLinhas = [];
+        function abrirAutoPrecos() {
+            if (separadorOrcamentoAtivo() === 'comercial' && !confirm('A pesquisa de preços trabalha nas linhas do Detalhe Interno. Continuar?')) return;
+            if (!tabelaPrecosBD.length) { alert('A Tabela de Preços está vazia.'); return; }
+            document.getElementById('apIncluirTodas').checked = false;
+            analisarAutoPrecos();
+            document.getElementById('modalAutoPrecos').classList.add('show');
+        }
+        function fecharAutoPrecos() { document.getElementById('modalAutoPrecos').classList.remove('show'); }
+        function analisarAutoPrecos() {
+            const todas = document.getElementById('apIncluirTodas').checked;
+            apLinhas = [];
+            document.querySelectorAll('#tabelaItensInterno tbody tr').forEach(row => {
+                const desig = ((row.querySelector('.desig-input') || {}).value || '').trim();
+                const q = strToNum((row.querySelector('.qty') || {}).value || '');
+                if (!desig || q <= 0) return;                                           // títulos de capítulo
+                if (typeof linhaExcluida === 'function' && linhaExcluida(row)) return;    // linhas excluídas
+                const temPreco = strToNum((row.querySelector('.p_custo') || {}).value || '') > 0
+                    || ((row.querySelector('.id-art-tab') || {}).value || '') !== ''
+                    || ((row.querySelector('.comp-json') || {}).value || '') !== '';
+                if (temPreco && !todas) return;
+                apLinhas.push({ row, desig, art: ((row.querySelector('.artigo-input') || {}).value || '').trim(), cands: apCandidatos(desig) });
+            });
+            const corpo = document.getElementById('apCorpo');
+            if (!apLinhas.length) {
+                corpo.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:30px; color:#64748b;">' + (todas ? 'Não há linhas com quantidade no Detalhe Interno.' : 'Todas as linhas já têm preço ou artigo. Marque «Incluir linhas que já têm preço ou artigo» para as rever.') + '</td></tr>';
+                contarAutoPrecos(); return;
+            }
+            corpo.innerHTML = apLinhas.map((l, i) => {
+                const best = l.cands[0];
+                // Marcada só com confiança alta e sem outro artigo quase igual (senão é o utilizador que escolhe)
+                const marcar = best && best.sc >= 0.75 && (!l.cands[1] || best.sc - l.cands[1].sc >= 0.08 || best.sc >= 0.97);
+                const opcoes = l.cands.map((c, k) => '<option value="' + k + '">' + escapeHTML(rotuloMaterial(c.item)) + (ehComposto(c.item) ? ' (composto)' : '') + ' · ' + Math.round(c.sc * 100) + '%</option>').join('')
+                    + '<option value="">— não aplicar —</option>';
+                return '<tr' + (best ? '' : ' class="sem"') + ' data-i="' + i + '">'
+                    + '<td><input type="checkbox" class="ap-sel"' + (marcar ? ' checked' : '') + (best ? '' : ' disabled') + ' onchange="contarAutoPrecos()"></td>'
+                    + '<td>' + escapeHTML(l.art) + '</td>'
+                    + '<td class="ap-desig">' + escapeHTML(l.desig) + '</td>'
+                    + '<td>' + (best ? '<select class="ap-escolha" onchange="apMudouEscolha(' + i + ', this)">' + opcoes + '</select>' : '<i>Nenhum artigo parecido na tabela</i>') + '</td>'
+                    + '<td class="ap-conf-td">' + (best ? '<span class="ap-conf ' + apNivel(best.sc) + '">' + {alta:'Alta',media:'Média',baixa:'Baixa'}[apNivel(best.sc)] + '</span>' : '') + '</td>'
+                    + '<td class="n ap-val">' + (best ? apValores(best.item) : '') + '</td></tr>';
+            }).join('');
+            contarAutoPrecos();
+        }
+        function apValores(item) {
+            const t = (parseFloat(item.tempo_mao_obra) || 0) * (parseInt(item.n_colaboradores, 10) || 1);
+            return formatNumberToPT(item.preco_custo) + ' € · ' + formatNumberToPT(item.preco_com_mo || 0) + ' € · ' + formatNumberToPT(t) + ' min';
+        }
+        function apMudouEscolha(i, sel) {
+            const tr = sel.closest('tr'), l = apLinhas[i];
+            const c = sel.value === '' ? null : l.cands[parseInt(sel.value, 10)];
+            tr.querySelector('.ap-val').innerHTML = c ? apValores(c.item) : '';
+            tr.querySelector('.ap-conf-td').innerHTML = c ? '<span class="ap-conf ' + apNivel(c.sc) + '">' + {alta:'Alta',media:'Média',baixa:'Baixa'}[apNivel(c.sc)] + '</span>' : '';
+            const chk = tr.querySelector('.ap-sel');
+            chk.checked = !!c; chk.disabled = !c;
+            contarAutoPrecos();
+        }
+        function contarAutoPrecos() {
+            const n = document.querySelectorAll('.ap-sel:checked').length;
+            const altas = apLinhas.filter(l => l.cands[0] && l.cands[0].sc >= 0.75).length;
+            const sem = apLinhas.filter(l => !l.cands[0]).length;
+            document.getElementById('apResumo').textContent = apLinhas.length + ' linha(s) · ' + altas + ' com confiança alta · ' + sem + ' sem proposta · ' + n + ' marcada(s)';
+            const b = document.getElementById('apAplicar');
+            b.disabled = n === 0;
+            b.innerHTML = '<i class="fa-solid fa-check"></i> Aplicar a ' + n + ' linha(s)';
+        }
+        // Aplica o artigo à linha sem mudar a designação (a unidade só se a linha não tiver)
+        function apAplicarItem(row, item) {
+            const un = row.querySelector('.unidade-input');
+            if (un && !un.value.trim()) un.value = item.unidade || '';
+            if (ehComposto(item)) { aplicarCompostoNaLinha(row, item); return; }
+            const cj = row.querySelector('.comp-json'); if (cj) cj.value = '';
+            const idA = row.querySelector('.id-art-tab'); if (idA) idA.value = item.id || '';
+            const pc = row.querySelector('.p_custo'); if (pc) pc.value = formatNumberToPT(item.preco_custo);
+            const pv = row.querySelector('.pv'); if (pv && item.preco_com_mo) pv.value = formatNumberToPT(item.preco_com_mo);
+            const mb = row.querySelector('.margem-bloqueada-input'); if (mb) mb.value = item.margem_bloqueada || 0;
+            const tmo = row.querySelector('.t_mo');
+            if (tmo) { const t = (parseFloat(item.tempo_mao_obra) || 0) * (parseInt(item.n_colaboradores, 10) || 1); tmo.value = t > 0 ? formatNumberToPT(t) : ''; }
+            marcarFicha(row);
+            calcular(row.querySelector('.qty') || pc);
+        }
+        function aplicarAutoPrecos() {
+            let n = 0;
+            document.querySelectorAll('#apCorpo tr[data-i]').forEach(tr => {
+                const chk = tr.querySelector('.ap-sel'), sel = tr.querySelector('.ap-escolha');
+                if (!chk || !chk.checked || !sel || sel.value === '') return;
+                const l = apLinhas[parseInt(tr.dataset.i, 10)];
+                const c = l.cands[parseInt(sel.value, 10)];
+                if (!c) return;
+                apAplicarItem(l.row, c.item);
+                l.row.classList.add('ap-aplicada'); setTimeout(() => l.row.classList.remove('ap-aplicada'), 2500);
+                n++;
+            });
+            fecharAutoPrecos();
+            if (typeof calcularTotalMaoDeObra === 'function') calcularTotalMaoDeObra();
+            calcularTudo();
+            alert(n + ' linha(s) com preço da Tabela de Preços. Confirme os valores e grave o orçamento.');
         }
 
         function selecionarPrecoTabela(item) {
