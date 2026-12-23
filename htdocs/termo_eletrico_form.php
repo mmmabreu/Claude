@@ -13,6 +13,32 @@ if (file_exists('functions.php')) {
 } else { 
     function registrarLog($pdo, $acao, $modulo) { return true; } 
 }
+if (!function_exists('gerar_csrf_token')) {
+    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
+    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
+}
+
+// NUNCA PERDER DADOS: antes de alterar um termo, fica uma cópia (termo + instalações) em termos_eletrico_arquivo
+// (a mesma tabela usada ao apagar em termos_eletrico.php). CREATE TABLE fora de transações.
+function termoEletricoArquivarVersao($pdo, $id) {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS termos_eletrico_arquivo (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        tipo VARCHAR(40) NOT NULL,
+        id_registo INT NOT NULL,
+        dados_json LONGTEXT NOT NULL,
+        filhos_json LONGTEXT NULL,
+        arquivado_por INT NULL,
+        arquivado_em DATETIME NOT NULL,
+        INDEX (tipo, id_registo)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $st = $pdo->prepare("SELECT * FROM termos_eletrico WHERE id = ?"); $st->execute([$id]);
+    $reg = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$reg) return;
+    $si = $pdo->prepare("SELECT * FROM termos_eletrico_instalacoes WHERE id_termo = ? ORDER BY id ASC"); $si->execute([$id]);
+    $jf = JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
+    $pdo->prepare("INSERT INTO termos_eletrico_arquivo (tipo, id_registo, dados_json, filhos_json, arquivado_por, arquivado_em) VALUES ('termo_alterado', ?, ?, ?, ?, NOW())")
+        ->execute([$id, json_encode($reg, $jf), json_encode(['termos_eletrico_instalacoes' => $si->fetchAll(PDO::FETCH_ASSOC)], $jf), (int)($_SESSION['user_id'] ?? 0)]);
+}
 
 $perfil_user = $_SESSION['perfil'] ?? '';
 $is_admin = in_array($perfil_user, ['admin', 'administrativo']);
@@ -100,7 +126,7 @@ if ($modo_editar) {
             $_POST['id_obra'] = $o['id'];
             $_POST['morada'] = $o['morada'];
             
-            $erro_msg = "Dados importados da Obra. O Termo partilhará a referência " . htmlspecialchars($referencia_termo_gerada) . ".";
+            $erro_msg = "Dados importados da Obra. O Termo partilhará a referência " . $referencia_termo_gerada . ".";
             // Vamos usar o estilo de sucesso para a mensagem de importação
             $msg_style = "alert-sucesso"; 
         }
@@ -109,9 +135,19 @@ if ($modo_editar) {
     }
 }
 
+if (isset($_GET['editado']) && empty($erro_msg)) {
+    $erro_msg = "Registo guardado com sucesso.";
+    $msg_style = "alert-ok";
+}
+
 // --- PROCESSAR GRAVAÇÃO (POST) ---
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     try {
+        // REGRA DE OURO 7: token CSRF
+        if (!validar_csrf_token($_POST['csrf_token'] ?? '')) throw new Exception("a sessão expirou ou o pedido não é válido. Atualize a página e grave de novo.");
+        $id_post_arq = filter_input(INPUT_POST, 'id_termo_post', FILTER_VALIDATE_INT);
+        if ($id_post_arq) termoEletricoArquivarVersao($pdo, $id_post_arq);
+
         $pdo->beginTransaction();
 
         $id_cliente = $_POST['id_cliente'];
@@ -191,10 +227,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
 
         $pdo->commit();
-        header("Location: termos_eletrico.php?sucesso=1"); 
+        // Depois de gravar: voltar à lista ou continuar no termo (como no orçamento)
+        if (($_POST['redirect_action'] ?? 'voltar') === 'continuar') {
+            header("Location: termo_eletrico_form.php?id=" . (int)$id_termo_final . "&editado=1");
+        } else {
+            header("Location: termos_eletrico.php?sucesso=1");
+        }
         exit;
     } catch(Exception $e) { 
-        $pdo->rollBack(); 
+        if ($pdo->inTransaction()) $pdo->rollBack(); 
         $erro_msg = "Erro ao guardar: " . $e->getMessage(); 
         $msg_style = "alert-erro";
         // Preservar dados preenchidos em caso de erro
@@ -226,7 +267,11 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
 <html lang="pt-PT">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars($titulo_pagina) ?> - Gestão MAB</title>
+    <!-- REGRA DE OURO 8: ícone MAB no separador -->
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         body { font-family: system-ui, sans-serif; background: #f7f9fc; margin: 0; color: #333; font-size: 13px; padding-bottom: 100px; }
@@ -248,7 +293,7 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
         .user-avatar { background: #e74c3c; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-size: 14px; border: 2px solid #fadbd8; }
         
         .dropdown-content { display: none; position: absolute; right: 0; top: 100%; background: #fff; min-width: 180px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); border-radius: 8px; border: 1px solid #f1f2f6; overflow: hidden; margin-top: 5px; z-index: 200; }
-        .user-menu:hover .dropdown-content { display: block; }
+        @media (hover: hover) { .user-menu:hover .dropdown-content { display: block; } }
         .dropdown-content a { color: #576574; padding: 12px 20px; text-decoration: none; display: block; font-size: 14px; }
         .dropdown-content a:hover { background: #fdf2f2; color: #f39c12; }
         
@@ -289,6 +334,18 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
         /* Modais */
         .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 1001; justify-content: center; align-items: center; padding: 20px;}
         .modal.show { display: flex; }
+        .alert-ok { color: #1e8449; background: #e9f7ef; border: 1px solid #c8e6c9; }
+        .topbar-right { display: flex; align-items: center; gap: 12px; }
+        .btn-voltar { width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 1px solid #e8ecf1; color: #576574; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-size: 16px; transition: all 0.2s ease; box-shadow: 0 2px 6px rgba(0,0,0,0.04); flex-shrink: 0; }
+        .btn-voltar:hover { background: #eef2f6; color: #34495e; transform: translateX(-2px); }
+        .user-menu.aberto .dropdown-content { display: block; }
+        .modal-gravar h3 { margin: 0 0 8px; color: #2c3e50; }
+        .modal-gravar p { color: #576574; margin: 0 0 18px; }
+        .modal-gravar .botoes { display: flex; flex-direction: column; gap: 10px; }
+        .modal-gravar .botoes button { padding: 14px; border-radius: 8px; border: none; font-weight: 700; font-size: 14px; cursor: pointer; font-family: inherit; }
+        .modal-gravar .b-voltar { background: #f1f2f6; color: #576574; }
+        .modal-gravar .b-continuar { background: #f39c12; color: #fff; }
+        .modal-gravar .b-cancelar { background: none; color: #95a5a6; font-weight: 600 !important; padding: 6px !important; }
         .modal-content { background: #fff; padding: 30px; border-radius: 12px; width: 100%; max-width: 550px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.2); }
         .btn-primary { background: #9b59b6; color: #fff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 14px; border: none; cursor: pointer; transition: 0.2s; }
         .btn-primary:hover { filter: brightness(0.9); }
@@ -305,23 +362,11 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
 <body>
 
     <header class="topbar">
-        <div class="topbar-left"><a href="index.php"><img src="mab.png" alt="MAB" class="logo"></a></div>
-        <div class="topbar-center">
-            <a href="index.php" class="nav-icon" title="Início"><i class="fa-solid fa-house"></i></a>
-            <?php if ($is_admin || in_array('clientes', $meus_acessos)): ?><a href="clientes.php" class="nav-icon" title="Clientes"><i class="fa-solid fa-users"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('visitas', $meus_acessos)): ?><a href="visitas.php" class="nav-icon" title="Visitas"><i class="fa-solid fa-calendar-check"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('servicos', $meus_acessos)): ?><a href="servicos.php" class="nav-icon" title="Serviços"><i class="fa-solid fa-screwdriver-wrench"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('obras', $meus_acessos)): ?><a href="obras.php" class="nav-icon" title="Obras"><i class="fa-solid fa-helmet-safety"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('relatorios', $meus_acessos)): ?><a href="relatorios.php" class="nav-icon" title="Relatórios de Obra"><i class="fa-solid fa-clipboard-list"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('orcamentos', $meus_acessos)): ?><a href="orcamentos.php" class="nav-icon" title="Orçamentos"><i class="fa-solid fa-file-invoice"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('termos', $meus_acessos) || in_array('termos_eletrico', $meus_acessos)): ?><a href="termos.php" class="nav-icon active" title="Termos"><i class="fa-solid fa-file-signature"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('equipa', $meus_acessos)): ?><a href="utilizadores.php" class="nav-icon" title="Equipa"><i class="fa-solid fa-id-card-clip"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('configuracoes', $meus_acessos)): ?><a href="configuracoes.php" class="nav-icon" title="Configurações"><i class="fa-solid fa-gear"></i></a><?php endif; ?>
-        </div>
+        <div class="topbar-left"><a href="index.php" title="Página inicial"><img src="mab.png" alt="MAB" class="logo"></a></div>
         <div class="topbar-right">
-            <a href="termos_eletrico.php" class="btn-back" title="Voltar"><i class="fa-solid fa-arrow-left"></i></a>
+            <a href="termos_eletrico.php" class="btn-voltar" title="Voltar" aria-label="Voltar"><i class="fa-solid fa-arrow-left"></i></a>
             <div class="user-menu">
-                <button class="user-btn">
+                <button type="button" class="user-btn">
                     <div class="user-avatar"><i class="fa-solid fa-user"></i></div>
                     <?= htmlspecialchars($primeiro_nome) ?> 
                     <i class="fa-solid fa-caret-down" style="font-size: 12px; color: #95a5a6;"></i>
@@ -336,7 +381,7 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
 
     <div class="container">
         <?php if ($erro_msg): ?>
-            <div class="alert <?= $msg_style ?>"><i class="fa-solid fa-circle-exclamation"></i> <?= $erro_msg ?></div>
+            <div class="alert <?= htmlspecialchars($msg_style ?? 'alert-erro') ?>"><i class="fa-solid <?= ($msg_style ?? '') === 'alert-erro' ? 'fa-circle-exclamation' : 'fa-circle-check' ?>"></i> <?= htmlspecialchars($erro_msg) ?></div>
         <?php endif; ?>
 
         <div class="page-header">
@@ -349,6 +394,8 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
         </div>
 
         <form method="POST" id="formEletrico" onsubmit="return validarSubmissao()">
+            <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
+            <input type="hidden" name="redirect_action" id="redirect_action" value="voltar">
             
             <?php if ($modo_editar): ?>
                 <input type="hidden" name="id_termo_post" value="<?= $id_termo ?>">
@@ -560,6 +607,19 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
         </form>
     </div>
 
+    <!-- Ao gravar: voltar à lista ou continuar no termo -->
+    <div class="modal" id="modalGravar">
+        <div class="modal-content modal-gravar" style="max-width: 400px;">
+            <h3><i class="fa-solid fa-floppy-disk" style="color:#f39c12;"></i> Guardar registo</h3>
+            <p>O que pretende fazer depois de gravar?</p>
+            <div class="botoes">
+                <button type="button" class="b-voltar" onclick="gravarE('voltar')"><i class="fa-solid fa-arrow-left"></i> Gravar e voltar à lista</button>
+                <button type="button" class="b-continuar" onclick="gravarE('continuar')"><i class="fa-solid fa-pen-to-square"></i> Gravar e continuar no termo</button>
+                <button type="button" class="b-cancelar" onclick="document.getElementById('modalGravar').classList.remove('show')">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
     <?php if (!$modo_editar): ?>
     <div class="modal" id="modalImportar">
         <div class="modal-content" style="max-width: 550px;">
@@ -598,8 +658,11 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
         }
 
         window.onclick = function(e) {
-            if (e.target.classList.contains('modal')) fecharModalImportar();
-        }
+            if (e.target && e.target.classList && e.target.classList.contains('modal')) {
+                if (e.target.id === 'modalImportar') fecharModalImportar();
+                else e.target.classList.remove('show');
+            }
+        };
 
         function adicionarInstalacao() {
             const container = document.getElementById('instalacoes_container');
@@ -659,6 +722,8 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
             } 
         }
 
+        // Ao carregar em «Guardar registo»: valida e pergunta se volta à lista ou continua no termo
+        let destinoEscolhido = false;
         function validarSubmissao() { 
             const id = document.getElementById('sel_cli').value; 
             if(id === 'novo') { 
@@ -668,8 +733,24 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
                     return false; 
                 } 
             } 
+            if (!destinoEscolhido) { document.getElementById('modalGravar').classList.add('show'); return false; }
             return true; 
         }
+        function gravarE(destino) {
+            document.getElementById('redirect_action').value = destino;
+            destinoEscolhido = true;
+            document.getElementById('modalGravar').classList.remove('show');
+            const f = document.getElementById('formEletrico');
+            if (!f.checkValidity()) { destinoEscolhido = false; f.reportValidity(); return; }   // falta um campo obrigatório
+            if (f.requestSubmit) f.requestSubmit(); else if (validarSubmissao()) f.submit();
+        }
+
+        // Menu do utilizador: abre com um toque em ecrãs táteis
+        (function () {
+            const menu = document.querySelector('.user-menu'); if (!menu) return;
+            menu.querySelector('.user-btn').addEventListener('click', function (e) { e.stopPropagation(); menu.classList.toggle('aberto'); });
+            document.addEventListener('click', function () { menu.classList.remove('aberto'); });
+        })();
 
         function atualizarInterfaceCliente() { 
             const id = document.getElementById('sel_cli').value; 
