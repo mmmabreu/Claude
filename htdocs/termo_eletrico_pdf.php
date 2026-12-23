@@ -253,21 +253,33 @@ elseif ($tipo === 'ficha_eletrotecnica') {
     $pdf->useTemplate($templateId, 0, 0, 210);
     $pdf->SetTextColor(0, 0, 0);
 
+    // Tipo de letra igual ao do modelo: Calibri (fonte Carlito, com as mesmas medidas, em fpdf/font/).
+    // O Calibri 12 do Excel sai impresso a 6,85 pt (o modelo foi impresso com ajuste à página):
+    // é esse o tamanho medido no texto já preenchido do modelo (dados do técnico).
+    $fonte_fe = 'Arial';
+    if (is_file(__DIR__ . '/fpdf/font/carlito.php')) {
+        try { $pdf->AddFont('Calibri', '', 'carlito.php'); $pdf->AddFont('Calibri', 'B', 'carlitob.php'); $fonte_fe = 'Calibri'; }
+        catch (Exception $e) { error_log('FE: fonte Calibri: ' . $e->getMessage()); }
+    }
+    $tam_fe = 6.85;
+
     // O rodapé do modelo traz a data em que a folha de cálculo foi impressa: fica tapada
     $pdf->SetFillColor(255, 255, 255);
     $pdf->Rect(98.8, 285.3, 12.2, 4.2, 'F');
 
     // Texto numa célula do formulário, centrado na vertical: encolhe até 5 pt e, se ainda não couber,
     // divide em duas linhas
-    $celula = function ($x, $y, $w, $h, $texto, $alinh = 'L', $tam = 7.5) use ($pdf) {
+    $celula = function ($x, $y, $w, $h, $texto, $alinh = 'L', $tam = null) use ($pdf, $fonte_fe, $tam_fe) {
+        $tam = $tam ?? $tam_fe;
         $txt = pt(trim(preg_replace('/\s+/', ' ', (string)$texto)));
         if ($txt === '') return;
-        $pdf->SetFont('Arial', '', $tam);
-        while ($tam > 5 && $pdf->GetStringWidth($txt) > $w - 1.2) { $tam -= 0.5; $pdf->SetFont('Arial', '', $tam); }
+        if ($alinh === 'L') { $x -= 0.75; $w += 0.75; }   // mesma margem do texto já preenchido no modelo
+        $pdf->SetFont($fonte_fe, '', $tam);
+        while ($tam > 5 && $pdf->GetStringWidth($txt) > $w - 1.2) { $tam -= 0.25; $pdf->SetFont($fonte_fe, '', $tam); }
         if ($pdf->GetStringWidth($txt) <= $w - 1.2) {
             $pdf->SetXY($x, $y); $pdf->Cell($w, $h, $txt, 0, 0, $alinh);
         } else {
-            $pdf->SetFont('Arial', '', 5);
+            $pdf->SetFont($fonte_fe, '', 5);
             $pdf->SetXY($x, $y + max(0, ($h - 4.4) / 2)); $pdf->MultiCell($w, 2.2, $txt, 0, $alinh);
         }
     };
@@ -314,16 +326,16 @@ elseif ($tipo === 'ficha_eletrotecnica') {
         $tipo_i = strtoupper(trim((string)$v[0]));
         if (isset($soma[$tipo_i])) $soma[$tipo_i] += (float)str_replace(',', '.', $v[11]);
         if ($n >= count($linhas_y)) continue;            // as restantes vão para a folha de continuação
-        foreach ($cols as $c => [$x, $w, $al]) $celula($x + 0.2, $linhas_y[$n], $w - 0.4, 4.35, $v[$c], $al, 7);
+        foreach ($cols as $c => [$x, $w, $al]) $celula($x + 0.2, $linhas_y[$n], $w - 0.4, 4.35, $v[$c], $al);
     }
 
     // Potência total instalada por tipo (kVA)
     foreach (['A' => 236.2, 'B' => 243.0, 'C' => 250.1] as $t => $yy) {
-        if ($soma[$t] > 0) $celula(68.1, $yy, 20.7, 4.4, number_format($soma[$t], 2, ',', ' '), 'C', 8);
+        if ($soma[$t] > 0) $celula(68.1, $yy, 20.7, 4.4, number_format($soma[$t], 2, ',', ' '), 'C');
     }
 
     // «Declaro que a informação apresentada caracteriza a instalação elétrica.» — data e assinatura
-    $pdf->SetFont('Arial', '', 9);
+    $pdf->SetFont($fonte_fe, '', 8);   // o mesmo tamanho da frase «Declaro que…» do modelo
     $pdf->SetXY(108, 237.4); $pdf->Cell(40, 5, pt($data_formatada), 0, 0, 'L');
     if (file_exists('assina.png')) {
         try { $pdf->Image('assina.png', 150, 232.1, 38); } catch (Exception $e) { error_log('FE: assinatura: ' . $e->getMessage()); }
@@ -332,19 +344,19 @@ elseif ($tipo === 'ficha_eletrotecnica') {
     // Mais de 20 instalações: folha de continuação da secção 5 (mesmas colunas)
     if (count($instalacoes) > count($linhas_y)) {
         $pdf->AddPage();
-        $pdf->SetFont('Arial', 'B', 11);
+        $pdf->SetFont($fonte_fe, 'B', 11);
         $pdf->SetXY(15.3, 15); $pdf->Cell(183, 6, pt('FICHA ELETROTÉCNICA - 5. Instalação Elétrica (continuação)'), 0, 1, 'L');
-        $pdf->SetFont('Arial', '', 8);
+        $pdf->SetFont($fonte_fe, '', 8);
         $pdf->SetX(15.3); $pdf->Cell(183, 5, pt('Requerente: ' . $doc['cliente_nome'] . '   |   Local: ' . $doc['morada']), 0, 1, 'L');
         $cab = ['Tipo', 'Entrada', 'Ramal', 'NIP', 'CPE', 'Andar', 'Fração', 'Tipo utilização individual', 'Entrada', 'kVA', 'F. sim.', 'Alim. kVA'];
         $y = 28;
-        $pdf->SetFont('Arial', 'B', 6); $pdf->SetFillColor(230, 230, 230);
+        $pdf->SetFont($fonte_fe, 'B', 6.5); $pdf->SetFillColor(230, 230, 230);
         foreach ($cols as $c => [$x, $w, $al]) { $pdf->SetXY($x, $y); $pdf->Cell($w, 6, pt($cab[$c]), 1, 0, 'C', true); }
         $y += 6;
         for ($n = count($linhas_y); $n < count($instalacoes); $n++) {
             if ($y > 280) { $pdf->AddPage(); $y = 15; }
             $v = $valoresLinha($instalacoes[$n]);
-            foreach ($cols as $c => [$x, $w, $al]) { $pdf->Rect($x, $y, $w, 4.5); $celula($x + 0.2, $y, $w - 0.4, 4.5, $v[$c], $al, 7); }
+            foreach ($cols as $c => [$x, $w, $al]) { $pdf->Rect($x, $y, $w, 4.5); $celula($x + 0.2, $y, $w - 0.4, 4.5, $v[$c], $al); }
             $y += 4.5;
         }
     }
