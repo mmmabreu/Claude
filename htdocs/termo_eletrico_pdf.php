@@ -272,7 +272,7 @@ elseif ($tipo === 'ficha_eletrotecnica') {
             $pdf->SetXY($x, $y + max(0, ($h - 4.4) / 2)); $pdf->MultiCell($w, 2.2, $txt, 0, $alinh);
         }
     };
-    $tapar = function ($x, $y, $w, $h) use ($pdf) { $pdf->SetFillColor(255, 255, 255); $pdf->Rect($x, $y, $w, $h, 'F'); };
+    $tapar = function ($x, $y, $w, $h, $cinza = 255) use ($pdf) { $pdf->SetFillColor($cinza, $cinza, $cinza); $pdf->Rect($x, $y, $w, $h, 'F'); };
 
     // 1 — Requerente / Entidade exploradora (o cliente do termo)
     $celula(27.4, 37.0, 125.4, 4.6, $doc['cliente_nome']);
@@ -294,7 +294,8 @@ elseif ($tipo === 'ficha_eletrotecnica') {
     $celula(50.3, 111.4, 102.5, 4.5, $doc['descricao_imovel']);
     $celula(173.9, 111.4, 24.5, 4.5, $doc['instalacao_nova_existente']);
     $celula(50.3, 115.9, 102.5, 4.5, $doc['classificacao_instalacao']);
-    if ($ramais) { $tapar(173.9, 116.1, 24.5, 4.1); $celula(173.9, 115.9, 24.5, 4.5, (string)count($ramais)); }
+    // tapa só o «1» que vem no modelo (sem tocar nas linhas da célula)
+    if ($ramais) { $tapar(174.0, 116.5, 3.4, 3.4, 242); $celula(173.9, 115.9, 24.5, 4.5, (string)count($ramais)); }
 
     // 5 — Instalação elétrica (uma linha por instalação; colunas da grelha do modelo)
     $cols = [[15.3, 11.8, 'C'], [27.1, 9.5, 'C'], [36.6, 8.5, 'C'], [45.1, 13.6, 'C'], [58.7, 30.1, 'C'], [88.8, 7.7, 'C'],
