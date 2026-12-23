@@ -28,6 +28,9 @@ Estas regras ficam assinaladas nos comentários do código com `REGRA DE OURO`.
 - **Cabeçalho**: sem ícones de navegação rápida.
 - **Botão voltar**: redondo, só com a seta, sem texto.
 - **Menu do utilizador**: abre com um toque em ecrãs táteis (não depender de hover).
+- **Gravar formulários**: ao carregar em guardar/gravar, aparece sempre uma janela a perguntar o que fazer depois:
+  «Gravar e voltar à lista» ou «Gravar e continuar» (fica no mesmo registo, já em modo de edição, com a mensagem
+  de gravado), mais «Cancelar». Se faltar um campo obrigatório, avisa antes de abrir a janela.
 - **Pesquisa de material**: em todas as pesquisas / listas de escolha de artigos ou produtos, cada opção aparece sempre como
   `descrição | referência do fabricante | marca` (partes vazias omitidas). A pesquisa encontra por qualquer uma das três.
 - **Nunca perder dados**: ao alterar, substituir ou "apagar", guardar histórico ou arquivar. Os apagamentos pedem a password de segurança.
