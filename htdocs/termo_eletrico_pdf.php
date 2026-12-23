@@ -253,15 +253,11 @@ elseif ($tipo === 'ficha_eletrotecnica') {
     $pdf->useTemplate($templateId, 0, 0, 210);
     $pdf->SetTextColor(0, 0, 0);
 
-    // Tipo de letra igual ao do modelo: Calibri (fonte Carlito, com as mesmas medidas, em fpdf/font/).
-    // O Calibri 12 do Excel sai impresso a 6,85 pt (o modelo foi impresso com ajuste à página):
-    // é esse o tamanho medido no texto já preenchido do modelo (dados do técnico).
+    // Todos os campos em Arial, do mesmo tamanho à vista que o texto já preenchido no modelo
+    // («Mário Manuel Martins Abreu», na secção 2: Calibri a 6,85 pt). As letras do Arial são mais
+    // altas, por isso a mesma altura de maiúsculas dá 6,15 pt (6,85 × 0,644 / 0,716).
     $fonte_fe = 'Arial';
-    if (is_file(__DIR__ . '/fpdf/font/carlito.php')) {
-        try { $pdf->AddFont('Calibri', '', 'carlito.php'); $pdf->AddFont('Calibri', 'B', 'carlitob.php'); $fonte_fe = 'Calibri'; }
-        catch (Exception $e) { error_log('FE: fonte Calibri: ' . $e->getMessage()); }
-    }
-    $tam_fe = 6.85;
+    $tam_fe = 6.15;
 
     // O rodapé do modelo traz a data em que a folha de cálculo foi impressa: fica tapada
     $pdf->SetFillColor(255, 255, 255);
@@ -335,7 +331,7 @@ elseif ($tipo === 'ficha_eletrotecnica') {
     }
 
     // «Declaro que a informação apresentada caracteriza a instalação elétrica.» — data e assinatura
-    $pdf->SetFont($fonte_fe, '', 8);   // o mesmo tamanho da frase «Declaro que…» do modelo
+    $pdf->SetFont($fonte_fe, '', $tam_fe);
     $pdf->SetXY(108, 237.4); $pdf->Cell(40, 5, pt($data_formatada), 0, 0, 'L');
     if (file_exists('assina.png')) {
         try { $pdf->Image('assina.png', 150, 232.1, 38); } catch (Exception $e) { error_log('FE: assinatura: ' . $e->getMessage()); }
