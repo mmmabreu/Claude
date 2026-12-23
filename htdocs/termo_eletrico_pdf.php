@@ -241,8 +241,8 @@ elseif ($tipo === 'termo_execucao_obras') {
 // DOCUMENTO 3: FICHA ELETROTÉCNICA
 // =========================================================================
 elseif ($tipo === 'ficha_eletrotecnica') {
-    // Base: FE.pdf na raiz do servidor (a secção 2 — técnico responsável — já vem preenchida no modelo).
-    // Coordenadas em mm, medidas na grelha do próprio FE.pdf (A4 vertical).
+    // Base: FE.pdf na raiz do servidor (versão com 20 linhas na secção 5; a secção 2 — técnico
+    // responsável — já vem preenchida no modelo). Coordenadas em mm, medidas na grelha do FE.pdf.
     try {
         $pdf->setSourceFile('FE.pdf');
         $templateId = $pdf->importPage(1);
@@ -253,10 +253,9 @@ elseif ($tipo === 'ficha_eletrotecnica') {
     $pdf->useTemplate($templateId, 0, 0, 210);
     $pdf->SetTextColor(0, 0, 0);
 
-    // Os botões verdes «Inserir linha» vêm da folha de cálculo do modelo: ficam tapados na impressão
+    // O rodapé do modelo traz a data em que a folha de cálculo foi impressa: fica tapada
     $pdf->SetFillColor(255, 255, 255);
-    $pdf->Rect(13.3, 97.3, 37.6, 5.7, 'F');
-    $pdf->Rect(13.3, 188.6, 37.6, 6.9, 'F');
+    $pdf->Rect(98.8, 285.3, 12.2, 4.2, 'F');
 
     // Texto numa célula do formulário, centrado na vertical: encolhe até 5 pt e, se ainda não couber,
     // divide em duas linhas
@@ -272,35 +271,33 @@ elseif ($tipo === 'ficha_eletrotecnica') {
             $pdf->SetXY($x, $y + max(0, ($h - 4.4) / 2)); $pdf->MultiCell($w, 2.2, $txt, 0, $alinh);
         }
     };
-    $tapar = function ($x, $y, $w, $h, $cinza = 255) use ($pdf) { $pdf->SetFillColor($cinza, $cinza, $cinza); $pdf->Rect($x, $y, $w, $h, 'F'); };
 
     // 1 — Requerente / Entidade exploradora (o cliente do termo)
-    $celula(27.4, 37.0, 125.4, 4.6, $doc['cliente_nome']);
-    $celula(173.9, 37.0, 24.5, 4.6, $doc['cliente_nif']);
-    $celula(27.4, 41.6, 40.2, 4.4, $doc['cliente_telefone']);
-    $celula(78.7, 41.6, 119.7, 4.4, $doc['cliente_email']);
-    $celula(27.4, 46.0, 171.0, 4.5, trim($doc['cliente_morada'] . ($doc['cliente_cidade'] ? ', ' . $doc['cliente_cidade'] : '')));
-    $celula(27.4, 50.5, 171.0, 4.4, $doc['cliente_cp']);
+    $celula(27.4, 37.0, 125.6, 4.6, $doc['cliente_nome']);
+    $celula(174.1, 37.0, 24.4, 4.6, $doc['cliente_nif']);
+    $celula(27.4, 41.6, 40.3, 4.4, $doc['cliente_telefone']);
+    $celula(78.9, 41.6, 119.6, 4.4, $doc['cliente_email']);
+    $celula(27.4, 46.0, 171.1, 4.5, trim($doc['cliente_morada'] . ($doc['cliente_cidade'] ? ', ' . $doc['cliente_cidade'] : '')));
+    $celula(27.4, 50.5, 171.1, 4.4, $doc['cliente_cp']);
 
     // 3 — Localização do imóvel
-    $celula(27.4, 81.6, 61.2, 4.4, $doc['freguesia']);
-    $celula(104.9, 81.6, 47.9, 4.4, $doc['concelho']);
-    $celula(173.9, 81.6, 24.5, 4.4, $doc['distrito']);
-    $celula(55.7, 86.0, 97.1, 4.6, $doc['morada']);
-    $celula(173.9, 86.0, 24.5, 4.6, $doc['coordenadas']);
+    $celula(27.4, 81.6, 61.4, 4.4, $doc['freguesia']);
+    $celula(105.1, 81.6, 47.9, 4.4, $doc['concelho']);
+    $celula(174.1, 81.6, 24.4, 4.4, $doc['distrito']);
+    $celula(55.9, 86.0, 97.1, 4.6, $doc['morada']);
+    $celula(174.1, 86.0, 24.4, 4.6, $doc['coordenadas']);
 
     // 4 — Caraterização do imóvel
     $ramais = array_values(array_unique(array_filter(array_map('trim', array_column($instalacoes, 'ramal')), 'strlen')));
-    $celula(50.3, 111.4, 102.5, 4.5, $doc['descricao_imovel']);
-    $celula(173.9, 111.4, 24.5, 4.5, $doc['instalacao_nova_existente']);
-    $celula(50.3, 115.9, 102.5, 4.5, $doc['classificacao_instalacao']);
-    // tapa só o «1» que vem no modelo (sem tocar nas linhas da célula)
-    if ($ramais) { $tapar(174.0, 116.5, 3.4, 3.4, 242); $celula(173.9, 115.9, 24.5, 4.5, (string)count($ramais)); }
+    $celula(50.5, 102.4, 102.5, 4.5, $doc['descricao_imovel']);
+    $celula(174.1, 102.4, 24.4, 4.5, $doc['instalacao_nova_existente']);
+    $celula(50.5, 106.9, 102.5, 4.5, $doc['classificacao_instalacao']);
+    if ($ramais) $celula(174.1, 106.9, 24.4, 4.5, (string)count($ramais));
 
     // 5 — Instalação elétrica (uma linha por instalação; colunas da grelha do modelo)
-    $cols = [[15.3, 11.8, 'C'], [27.1, 9.5, 'C'], [36.6, 8.5, 'C'], [45.1, 13.6, 'C'], [58.7, 30.1, 'C'], [88.8, 7.7, 'C'],
-             [96.5, 8.2, 'C'], [104.7, 48.3, 'L'], [153.0, 9.2, 'C'], [162.2, 11.5, 'C'], [173.7, 10.4, 'C'], [184.1, 14.5, 'C']];
-    $linhas_y = [138.4, 142.9, 147.4, 151.8, 156.1, 160.5, 165.0, 169.5, 174.1, 178.6, 183.1];
+    $cols = [[15.1, 12.0, 'C'], [27.1, 9.7, 'C'], [36.8, 8.5, 'C'], [45.3, 13.6, 'C'], [58.9, 30.1, 'C'], [89.0, 7.6, 'C'],
+             [96.6, 8.3, 'C'], [104.9, 48.3, 'L'], [153.2, 9.2, 'C'], [162.4, 11.5, 'C'], [173.9, 10.4, 'C'], [184.3, 14.4, 'C']];
+    $linhas_y = [129.5, 133.9, 138.4, 142.8, 147.1, 151.5, 155.9, 160.2, 164.6, 169.0, 173.3, 177.7, 182.1, 186.4, 190.8, 195.1, 199.5, 203.8, 208.2, 212.5];
     $soma = ['A' => 0.0, 'B' => 0.0, 'C' => 0.0];
     $valoresLinha = function ($inst) {
         $fase = $inst['entrada_fases'] ?? '';
@@ -317,22 +314,22 @@ elseif ($tipo === 'ficha_eletrotecnica') {
         $tipo_i = strtoupper(trim((string)$v[0]));
         if (isset($soma[$tipo_i])) $soma[$tipo_i] += (float)str_replace(',', '.', $v[11]);
         if ($n >= count($linhas_y)) continue;            // as restantes vão para a folha de continuação
-        foreach ($cols as $c => [$x, $w, $al]) $celula($x + 0.2, $linhas_y[$n], $w - 0.4, 4.5, $v[$c], $al, 7);
+        foreach ($cols as $c => [$x, $w, $al]) $celula($x + 0.2, $linhas_y[$n], $w - 0.4, 4.35, $v[$c], $al, 7);
     }
 
     // Potência total instalada por tipo (kVA)
-    foreach (['A' => 211.3, 'B' => 218.1, 'C' => 225.2] as $t => $yy) {
-        if ($soma[$t] > 0) $celula(68.0, $yy, 20.6, 4.4, number_format($soma[$t], 2, ',', ' '), 'C', 8);
+    foreach (['A' => 236.2, 'B' => 243.0, 'C' => 250.1] as $t => $yy) {
+        if ($soma[$t] > 0) $celula(68.1, $yy, 20.7, 4.4, number_format($soma[$t], 2, ',', ' '), 'C', 8);
     }
 
     // «Declaro que a informação apresentada caracteriza a instalação elétrica.» — data e assinatura
     $pdf->SetFont('Arial', '', 9);
-    $pdf->SetXY(108, 212.5); $pdf->Cell(40, 5, pt($data_formatada), 0, 0, 'L');
+    $pdf->SetXY(108, 237.4); $pdf->Cell(40, 5, pt($data_formatada), 0, 0, 'L');
     if (file_exists('assina.png')) {
-        try { $pdf->Image('assina.png', 150, 207.2, 38); } catch (Exception $e) { error_log('FE: assinatura: ' . $e->getMessage()); }
+        try { $pdf->Image('assina.png', 150, 232.1, 38); } catch (Exception $e) { error_log('FE: assinatura: ' . $e->getMessage()); }
     }
 
-    // Mais de 11 instalações: folha de continuação da secção 5 (mesmas colunas)
+    // Mais de 20 instalações: folha de continuação da secção 5 (mesmas colunas)
     if (count($instalacoes) > count($linhas_y)) {
         $pdf->AddPage();
         $pdf->SetFont('Arial', 'B', 11);
