@@ -155,12 +155,40 @@ foreach ($all_items as $item) {
     if($r) $cat_relacoes[$r] = ['descricao' => $d, 'marca' => $m];
 }
 
+// --- TIPOS DE INTERVENÇÃO ---
+// Instalação (também alterações / ampliações), Manutenção Preventiva (anual) e Corretiva (avarias e reparações).
+// A coluna pode ter sido criada como ENUM só com os dois primeiros valores: passa a texto (os registos ficam iguais).
+$TIPOS_INTERVENCAO = ['manutencao' => 'Manutenção Preventiva', 'instalacao' => 'Instalação', 'corretiva' => 'Corretiva (avaria / reparação)'];
+try {
+    $col = $pdo->query("SHOW COLUMNS FROM termos_scie LIKE 'tipo_intervencao'")->fetch(PDO::FETCH_ASSOC);
+    if ($col && stripos($col['Type'], 'enum') === 0 && stripos($col['Type'], 'corretiva') === false) {
+        $pdo->exec("ALTER TABLE termos_scie MODIFY tipo_intervencao VARCHAR(20) NOT NULL DEFAULT 'manutencao'");
+    }
+} catch (Exception $e) { error_log('termo_scie_form.php (tipo_intervencao): ' . $e->getMessage()); }
+
 // --- PROCESSAMENTO AJAX PARA GRAVAÇÃO (CRIAR/EDITAR) ---
 if (isset($_GET['ajax_save'])) {
     header('Content-Type: application/json');
     // REGRA DE OURO 7: token CSRF
     if (!validar_csrf_token($_POST['csrf_token'] ?? '')) { echo json_encode(['status' => 'error', 'message' => 'A sessão expirou. Atualize a página (os dados escritos perdem-se) ou copie-os antes.']); exit; }
     try {
+        if (!isset($TIPOS_INTERVENCAO[$_POST['tipo_intervencao'] ?? ''])) throw new Exception('Tipo de intervenção inválido.');
+
+        // NUNCA PERDER DADOS: antes de alterar, cópia do termo e dos equipamentos em termos_scie_arquivo
+        // (a mesma tabela usada ao apagar; CREATE TABLE fora da transação)
+        if ($modo_editar) {
+            $pdo->exec("CREATE TABLE IF NOT EXISTS termos_scie_arquivo (
+                id INT AUTO_INCREMENT PRIMARY KEY, id_termo INT NOT NULL, dados_json MEDIUMTEXT NOT NULL, itens_json MEDIUMTEXT NOT NULL,
+                arquivado_por INT NULL, arquivado_em DATETIME NOT NULL, KEY idx_termo (id_termo)
+            ) DEFAULT CHARSET=utf8mb4");
+            $st_t = $pdo->prepare("SELECT * FROM termos_scie WHERE id = ?"); $st_t->execute([$id_edit]);
+            if ($antes = $st_t->fetch(PDO::FETCH_ASSOC)) {
+                $st_i = $pdo->prepare("SELECT * FROM termos_scie_items WHERE id_termo = ? ORDER BY id ASC"); $st_i->execute([$id_edit]);
+                $pdo->prepare("INSERT INTO termos_scie_arquivo (id_termo, dados_json, itens_json, arquivado_por, arquivado_em) VALUES (?, ?, ?, ?, NOW())")
+                    ->execute([$id_edit, json_encode($antes, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), json_encode($st_i->fetchAll(PDO::FETCH_ASSOC), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), (int)$_SESSION['user_id']]);
+            }
+        }
+
         $pdo->beginTransaction();
         
         $itens = json_decode($_POST['itens_json'], true) ?: [];
@@ -247,7 +275,7 @@ if (isset($_GET['ajax_save'])) {
         $pdo->commit();
         echo json_encode(['status' => 'success', 'termo_id' => $termo_id_final]);
     } catch(Exception $e) { 
-        $pdo->rollBack(); 
+        if ($pdo->inTransaction()) $pdo->rollBack(); 
         if ($e instanceof PDOException) { error_log('termo_scie_form.php: ' . $e->getMessage()); echo json_encode(['status' => 'error', 'message' => 'Não foi possível gravar. Nada foi alterado.']); }
         else echo json_encode(['status' => 'error', 'message' => $e->getMessage()]); 
     }
@@ -453,9 +481,10 @@ $obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada FROM obra
                 <div class="form-grid" style="margin-top:20px;">
                     <div class="form-group">
                         <label>Tipo de Intervenção</label>
-                        <select name="tipo_intervencao">
-                            <option value="manutencao" <?= ($termo_data['tipo_intervencao']=='manutencao')?'selected':''?>>Manutenção Preventiva</option>
-                            <option value="instalacao" <?= ($termo_data['tipo_intervencao']=='instalacao')?'selected':''?>>Instalação</option>
+                        <select name="tipo_intervencao" title="Alteração ou ampliação: escolher «Instalação». Avaria ou reparação: «Corretiva» (não altera a data da próxima manutenção preventiva).">
+                            <?php foreach ($TIPOS_INTERVENCAO as $tv => $tl): ?>
+                            <option value="<?= $tv ?>" <?= ($termo_data['tipo_intervencao'] == $tv) ? 'selected' : '' ?>><?= htmlspecialchars($tl) ?></option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
                     <div class="form-group">

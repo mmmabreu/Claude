@@ -182,6 +182,9 @@ $ano_seguinte = date('Y', strtotime('+1 month', strtotime($data_ref_calendario))
 $meses_pt = [1=>'Janeiro', 2=>'Fevereiro', 3=>'Março', 4=>'Abril', 5=>'Maio', 6=>'Junho', 7=>'Julho', 8=>'Agosto', 9=>'Setembro', 10=>'Outubro', 11=>'Novembro', 12=>'Dezembro'];
 $nome_mes_atual = $meses_pt[$mes_atual];
 
+// Tipos de intervenção. A Corretiva (avaria / reparação) NÃO altera a data da próxima manutenção preventiva.
+$TIPOS_INTERVENCAO = ['manutencao' => 'Manutenção Preventiva', 'instalacao' => 'Instalação', 'corretiva' => 'Corretiva'];
+
 // --- FILTRO E QUERY PRINCIPAL ---
 $filtro_tipo = $_GET['tipo'] ?? '';
 $sql = "SELECT t.*, o.nome as nome_obra, c.nome as nome_cliente, o.estado as estado_obra 
@@ -204,6 +207,7 @@ $latest_map = [];
 $agendamentos_calendario = [];
 
 foreach ($termos_query as $t) {
+    if (($t['tipo_intervencao'] ?? '') === 'corretiva') continue;   // a corretiva não conta para a próxima manutenção
     $chave_unica = $t['id_obra'] . '_' . $t['tipo_documento'];
     
     if (!isset($latest_map[$chave_unica])) {
@@ -387,7 +391,8 @@ function getCorValidade($data_limite) {
                             $info_tipo = $tipos_documentos[$t['tipo_documento']] ?? ['label' => $t['tipo_documento'], 'icon' => 'fa-file'];
                             $chave_unica = $t['id_obra'] . '_' . $t['tipo_documento'];
                             
-                            $is_latest = ($latest_map[$chave_unica] == $t['id']);
+                            $e_corretiva = (($t['tipo_intervencao'] ?? '') === 'corretiva');
+                            $is_latest = (($latest_map[$chave_unica] ?? null) == $t['id']);
                             $data_validade = date('d/m/Y', strtotime('+1 year', strtotime($t['data_emissao'])));
                             $data_validade_iso = date('Y-m-d', strtotime('+1 year', strtotime($t['data_emissao'])));
                             
@@ -398,10 +403,12 @@ function getCorValidade($data_limite) {
                             <td><i class="fa-regular fa-calendar-check" style="color:#bdc3c7;"></i> <?= date('d/m/Y', strtotime($t['data_emissao'])) ?></td>
                             <td>
                                 <span class="badge-tipo"><i class="fa-solid <?= $info_tipo['icon'] ?>" style="color:<?= $info_tipo['color'] ?? '#333' ?>; width:20px;"></i> <?= $info_tipo['label'] ?></span>
-                                <span class="badge-int"><?= $t['tipo_intervencao'] == 'instalacao' ? 'Instalação' : 'Manutenção Preventiva' ?></span>
+                                <span class="badge-int"<?= $e_corretiva ? ' style="background:#fdebd0; color:#a04000;"' : '' ?>><?= htmlspecialchars($TIPOS_INTERVENCAO[$t['tipo_intervencao'] ?? ''] ?? 'Manutenção Preventiva') ?></span>
                             </td>
                             <td class="text-center">
-                                <?php if ($is_latest): ?>
+                                <?php if ($e_corretiva): ?>
+                                    <span class="validade-old" title="Intervenção corretiva: a data da próxima manutenção preventiva mantém-se a do último registo de instalação / manutenção."><i class="fa-solid fa-wrench"></i> Não altera</span>
+                                <?php elseif ($is_latest): ?>
                                     <span class="validade-badge" style="background: <?= $cor_badge ?>15; color: <?= $cor_badge ?>; border: 1px solid <?= $cor_badge ?>30;">
                                         <i class="fa-regular fa-clock"></i> <?= $data_validade ?>
                                     </span>

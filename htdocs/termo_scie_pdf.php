@@ -52,6 +52,11 @@ if ($tipo_intervencao === 'instalacao') {
     $txt_acao = 'instalou';
     $txt_estado = 'instalados';
     $titulo_relatorio = "Relatório de Instalação";
+} elseif ($tipo_intervencao === 'corretiva') {
+    // Avarias e reparações
+    $txt_acao = 'reparou';
+    $txt_estado = 'reparados';
+    $titulo_relatorio = "Relatório de Intervenção Corretiva";
 } else {
     $txt_acao = 'verificou';
     $txt_estado = 'verificados';
