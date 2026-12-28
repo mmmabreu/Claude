@@ -37,6 +37,16 @@ $tipo_intervencao = $termo['tipo_intervencao'] ?? 'manutencao';
 $dados_json = json_decode($termo['dados_json'], true) ?: [];
 
 $cliente = $dados_json['cliente'] ?? [];
+// O nome do cliente vem sempre da ficha do cliente (assim uma correção do nome aparece logo no termo)
+if (!empty($dados_json['id_cliente'])) {
+    $st_cli = $pdo->prepare("SELECT nome, nif, telefone FROM clientes WHERE id = ?");
+    $st_cli->execute([(int)$dados_json['id_cliente']]);
+    if ($cli_atual = $st_cli->fetch(PDO::FETCH_ASSOC)) {
+        $cliente['cliente_nome'] = $cli_atual['nome'];
+        if (!empty($cli_atual['nif'])) $cliente['cliente_nif'] = $cli_atual['nif'];
+        if (!empty($cli_atual['telefone'])) $cliente['cliente_telefone'] = $cli_atual['telefone'];
+    }
+}
 $observacoes_gerais_list = $dados_json['observacoes'] ?? [];
 
 // --- LER EQUIPAMENTOS (COM ORDENAÇÃO INTELIGENTE ALFANUMÉRICA) ---

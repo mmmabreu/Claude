@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'relatorios_comum.php';
 
 // REGRA DE OURO 1: Validação de sessão
 if (!isset($_SESSION['user_id'])) {
@@ -249,53 +250,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // MAGIA: AUTOMATIZAÇÃO DE CUSTOS E RATEIO DE KM NA TABELA DESPESAS
             // ==============================================================
 
-            // 1. Buscar Configurações e KM da Obra
-            $stmt_conf = $pdo->query("SELECT chave, valor FROM configuracoes WHERE chave IN ('valor_hora', 'preco_km')");
-            $configs = $stmt_conf->fetchAll(PDO::FETCH_KEY_PAIR);
-            $valor_hora_global = (float)str_replace(',', '.', $configs['valor_hora'] ?? 0);
-            $preco_km_global = (float)str_replace(',', '.', $configs['preco_km'] ?? 0);
-
-            $stmt_ob = $pdo->prepare("SELECT km FROM obras WHERE id = ?");
-            $stmt_ob->execute([$_POST['id_obra']]);
-            $km_obra = (float)str_replace(',', '.', $stmt_ob->fetchColumn() ?? 0);
-
-            // 2. Apagar Despesas Antigas deste Dia (Geradas por Relatórios)
-            $pdo->prepare("DELETE FROM obra_despesas WHERE obra_id = ? AND data_despesa = ? AND origem = 'Relatório'")->execute([$_POST['id_obra'], $_POST['data_relatorio']]);
-
-            // 3. Puxar TODOS os relatórios deste dia para esta obra
-            $stmt_rels = $pdo->prepare("SELECT id, total_horas, custo_refeicao_1, foi_sozinho FROM relatorios_obra WHERE id_obra = ? AND data_relatorio = ?");
-            $stmt_rels->execute([$_POST['id_obra'], $_POST['data_relatorio']]);
-            $rels_do_dia = $stmt_rels->fetchAll(PDO::FETCH_ASSOC);
-
-            // 4. Calcular o Rateio de KM para quem NÃO foi sozinho
-            $count_shared = 0;
-            foreach ($rels_do_dia as $r) { if ($r['foi_sozinho'] == 0) $count_shared++; }
-
-            $km_atribuido_shared = 0;
-            if ($count_shared > 0) {
-                $vans_shared = ceil($count_shared / 3); // 3 Pessoas por Carrinha
-                $km_atribuido_shared = ($vans_shared * $km_obra) / $count_shared; // Divisão justa para não prejudicar ninguém
-            }
-
-            // 5. Injetar as Novas Despesas Atualizadas e Cachear no Relatório
-            $stmt_ins_desp = $pdo->prepare("INSERT INTO obra_despesas (obra_id, tipo_despesa, data_despesa, descricao, quantidade, valor, origem, id_relatorio) VALUES (?, ?, ?, ?, ?, ?, 'Relatório', ?)");
-            $stmt_upd_rel = $pdo->prepare("UPDATE relatorios_obra SET km_percorridos=?, valor_km=?, valor_refeicao=?, valor_hora=? WHERE id=?");
-
-            foreach ($rels_do_dia as $r) {
-                // Cálculos
-                $val_mo = $r['total_horas'] * $valor_hora_global;
-                $val_ref = (float)$r['custo_refeicao_1'];
-                $meus_kms = ($r['foi_sozinho'] == 1) ? $km_obra : $km_atribuido_shared;
-                $val_desloc = $meus_kms * $preco_km_global;
-
-                // Injetar em Despesas
-                if ($val_mo > 0) $stmt_ins_desp->execute([$_POST['id_obra'], 'Mão de Obra', $_POST['data_relatorio'], 'Horas Trabalhadas', $r['total_horas'], $val_mo, $r['id']]);
-                if ($val_ref > 0) $stmt_ins_desp->execute([$_POST['id_obra'], 'Refeição', $_POST['data_relatorio'], 'Refeição Diária', 1, $val_ref, $r['id']]);
-                if ($val_desloc > 0) $stmt_ins_desp->execute([$_POST['id_obra'], 'Deslocação', $_POST['data_relatorio'], 'Rateio de Viagem', $meus_kms, $val_desloc, $r['id']]);
-
-                // Atualizar o próprio relatório para Histórico (REMOVIDO O importado_financeiro=1 PARA EVITAR ERRO)
-                $stmt_upd_rel->execute([$meus_kms, $val_desloc, $val_ref, $valor_hora_global, $r['id']]);
-            }
+            relatoriosRecalcularDespesas($pdo, $_POST['id_obra'], $_POST['data_relatorio']);   // relatorios_comum.php
 
             $pdo->commit();
             registrarLog($pdo, ($modo_editar ? "Editou" : "Criou") . " Relatório de Obra #" . $relatorio_id_atual, "Relatórios");

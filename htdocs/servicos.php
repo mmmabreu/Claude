@@ -18,6 +18,7 @@ if (!function_exists('gerar_csrf_token')) {
     function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
 }
 require_once 'servicos_comum.php';
+require_once 'relatorios_comum.php';
 servicosMigrar($pdo);
 
 $perfil_user = $_SESSION['perfil'] ?? '';
@@ -81,6 +82,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['apagar_id']) && !vali
     }
 }
 
+// PASSAR UM SERVIÇO A RELATÓRIO DE OBRA (quando o colaborador registou como serviço por engano)
+// Só admin / administrativo, com a password de segurança. Cria um relatório por colaborador na obra escolhida,
+// recalcula as despesas da obra nesse dia e retira o serviço, que fica copiado em servicos_arquivo (com as fotos).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['converter_id'])) {
+    $id_conv = (int)filter_input(INPUT_POST, 'converter_id', FILTER_VALIDATE_INT);
+    $id_obra_conv = (int)filter_input(INPUT_POST, 'converter_obra', FILTER_VALIDATE_INT);
+    $st_pass = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave = 'password_apagar' LIMIT 1");
+    $st_pass->execute();
+    $pass_config = (string)$st_pass->fetchColumn();
+    $pass = (string)($_POST['pass_seguranca'] ?? '');
+    $st_s = $pdo->prepare("SELECT * FROM servicos WHERE id = ?"); $st_s->execute([$id_conv]);
+    $srv = $st_s->fetch(PDO::FETCH_ASSOC);
+    $st_o = $pdo->prepare("SELECT id, nome, referencia_obra FROM obras WHERE id = ?"); $st_o->execute([$id_obra_conv]);
+    $obra_conv = $st_o->fetch(PDO::FETCH_ASSOC);
+
+    if (!validar_csrf_token($_POST['csrf_token'] ?? '')) {
+        $mensagem = "A sessão expirou ou o pedido não é válido. Atualize a página e tente de novo."; $tipo_mensagem = "erro";
+    } elseif (!$is_admin) {
+        $mensagem = "Só um administrador pode passar serviços a relatórios de obra."; $tipo_mensagem = "erro";
+    } elseif ($pass === '' || $pass_config === '' || !hash_equals($pass_config, $pass)) {
+        $mensagem = "Password de segurança incorreta. Nada foi alterado."; $tipo_mensagem = "erro";
+    } elseif (!$srv) {
+        $mensagem = "O serviço já não existe."; $tipo_mensagem = "erro";
+    } elseif (!empty($srv['faturado'])) {
+        $mensagem = "O serviço #$id_conv já está faturado: não pode passar a relatório de obra."; $tipo_mensagem = "erro";
+    } elseif (!$obra_conv) {
+        $mensagem = "Escolha a obra."; $tipo_mensagem = "erro";
+    } else {
+        try {
+            servicosCriarArquivo($pdo);
+            $pdo->beginTransaction();
+            servicosArquivar($pdo, $id_conv, 'passou_a_relatorio');
+            $total_horas = relatoriosTotalHoras($srv['h1_entrada'], $srv['h1_saida'], $srv['h2_entrada'], $srv['h2_saida']);
+            $trabalho = trim((string)$srv['trabalho_realizado']) . "\n(Registado inicialmente como serviço n.º $id_conv.)";
+            $colabs = [[(int)$srv['colaborador_1'], $srv['custo_refeicao_1'] ?? null]];
+            if (!empty($srv['colaborador_2'])) $colabs[] = [(int)$srv['colaborador_2'], $srv['custo_refeicao_2'] ?? null];
+            $foi_sozinho = count($colabs) === 1 ? 1 : 0;
+            $ins = $pdo->prepare("INSERT INTO relatorios_obra (id_obra, data_relatorio, colaborador_1, h1_entrada, h1_saida, h2_entrada, h2_saida, total_horas, trabalho_realizado, materiais, faturas, custo_refeicao_1, trabalho_extra, foi_sozinho) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,?)");
+            $ids_rel = [];
+            foreach ($colabs as $i => [$colab, $refeicao]) {
+                if (!$colab) continue;
+                $ins->execute([$id_obra_conv, $srv['data_servico'], $colab, $srv['h1_entrada'] ?: null, $srv['h1_saida'] ?: null, $srv['h2_entrada'] ?: null, $srv['h2_saida'] ?: null,
+                    $total_horas, $trabalho,
+                    $i === 0 ? ($srv['materiais'] ?: '[]') : '[]',      // material e faturas só no relatório do 1.º colaborador (não duplicar)
+                    $i === 0 ? ($srv['faturas'] ?: '[]') : '[]',
+                    ($refeicao !== null && $refeicao !== '' && (float)$refeicao > 0) ? $refeicao : null, $foi_sozinho]);
+                $ids_rel[] = (int)$pdo->lastInsertId();
+            }
+            if (!$ids_rel) throw new Exception('O serviço não tem colaborador.');
+            relatoriosRecalcularDespesas($pdo, $id_obra_conv, $srv['data_servico']);
+            $pdo->prepare("DELETE FROM servicos WHERE id = ?")->execute([$id_conv]);
+            $pdo->commit();
+            registrarLog($pdo, "Passou o Serviço #$id_conv a Relatório(s) de Obra #" . implode(', #', $ids_rel) . " (obra {$obra_conv['referencia_obra']}); cópia em servicos_arquivo", "Serviços");
+            $mensagem = "Serviço #$id_conv passou a relatório de obra («{$obra_conv['nome']}»): " . count($ids_rel) . " relatório(s) criado(s). O serviço fica copiado no arquivo.";
+            $tipo_mensagem = "sucesso";
+        } catch (Exception $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            error_log('servicos.php (converter): ' . $e->getMessage());
+            $mensagem = "Não foi possível passar o serviço a relatório. Nada foi alterado."; $tipo_mensagem = "erro";
+        }
+    }
+}
+
+// Obras para a escolha (as do cliente do serviço aparecem primeiro)
+$obras_conv = $is_admin ? $pdo->query("SELECT o.id, o.nome, o.referencia_obra, o.id_cliente, o.estado, c.nome AS cliente_nome FROM obras o LEFT JOIN clientes c ON c.id = o.id_cliente ORDER BY (o.estado = 'Concluída'), c.nome, o.nome")->fetchAll(PDO::FETCH_ASSOC) : [];
+
 // GERAR LISTA DE MESES (Atual + 12 anteriores)
 $meses_nomes = [1=>'Janeiro', 2=>'Fevereiro', 3=>'Março', 4=>'Abril', 5=>'Maio', 6=>'Junho', 7=>'Julho', 8=>'Agosto', 9=>'Setembro', 10=>'Outubro', 11=>'Novembro', 12=>'Dezembro'];
 $lista_meses = [];
@@ -112,7 +179,7 @@ if (!$is_admin) {
 }
 
 // BUSCAR SERVIÇOS
-$sql = "SELECT s.id, s.data_servico, s.trabalho_realizado, s.em_garantia, s.faturado, s.fatura_num, s.assistencia_remota, s.fotos, 
+$sql = "SELECT s.id, s.id_cliente, s.data_servico, s.trabalho_realizado, s.em_garantia, s.faturado, s.fatura_num, s.assistencia_remota, s.fotos, 
                c.nome AS cliente_nome, u1.nome AS colab1_nome, u2.nome AS colab2_nome
         FROM servicos s 
         LEFT JOIN clientes c ON s.id_cliente = c.id 
@@ -142,6 +209,7 @@ foreach ($todos_servicos as $s) {
 
 // Função auxiliar para renderizar a tabela
 function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
+    global $is_admin;
     if (count($servicos_lista) === 0) return ''; 
     
     $html = "<div class='tabela-section'>";
@@ -177,6 +245,7 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
         $acoes = "<div class='acoes' style='justify-content: center;'>
                     <button type='button' class='btn-print-action' title='Imprimir PDF' onclick='abrirModalImprimir({$s['id']})'><i class='fa-solid fa-print'></i></button>
                     <a href='servico_form.php?id={$s['id']}' class='btn-edit' title='Editar'><i class='fa-solid fa-pen-to-square'></i></a>
+                    " . (($is_admin && empty($s['faturado'])) ? "<button type='button' class='btn-converter' title='Passar a relatório de obra (associar à obra do cliente)' onclick='abrirModalConverter({$s['id']}, " . (int)$s['id_cliente'] . ")'><i class='fa-solid fa-helmet-safety'></i></button>" : "") . "
                     <button type='button' class='btn-delete' title='Apagar' onclick='abrirModalApagar({$s['id']})'><i class='fa-solid fa-trash-can'></i></button>
                   </div>";
 
@@ -283,6 +352,8 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
         .btn-print-action:hover { background: #d6eaf8; color: #2980b9; }
         .btn-edit { color: #576574; background: #f1f2f6; padding: 8px; border-radius: 6px; text-decoration: none; transition: 0.2s; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; }
         .btn-edit:hover { background: #e1e5ea; color: #2c3e50; }
+        .btn-converter { color: #16a085; background: #e8f8f5; padding: 8px; border: none; border-radius: 6px; cursor: pointer; transition: 0.2s; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; }
+        .btn-converter:hover { background: #d1f2eb; }
         .btn-delete { color: #e74c3c; background: #fdeded; padding: 8px; border: none; border-radius: 6px; cursor: pointer; transition: 0.2s; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; }
         .btn-delete:hover { background: #fadbd8; color: #c0392b; }
 
@@ -408,6 +479,49 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
             <?php endif; ?>
         </div>
     </div>
+
+    <?php if ($is_admin): ?>
+    <div class="modal" id="modalConverter">
+        <div class="modal-content" style="max-width: 460px; text-align: left;">
+            <h3 style="color:#16a085; margin-top:0;"><i class="fa-solid fa-helmet-safety"></i> Passar a relatório de obra</h3>
+            <p style="color:#576574; font-size:13px;">O serviço <strong>#<span id="display_id_converter"></span></strong> passa a relatório de obra (um por colaborador), com as mesmas horas, trabalho, material, faturas e refeições. As despesas da obra nesse dia são recalculadas. O serviço sai da lista e fica copiado no arquivo, com as fotos.</p>
+            <form method="POST" onsubmit="return validarConverter()">
+                <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
+                <input type="hidden" name="converter_id" id="input_converter_id">
+                <label style="font-weight:700; font-size:12px; color:#576574;">Obra</label>
+                <select name="converter_obra" id="sel_converter_obra" required style="width:100%; padding:11px; border:1px solid #dcdde1; border-radius:8px; margin:6px 0 4px; font-size:14px;">
+                    <option value="">-- Escolha a obra --</option>
+                    <optgroup label="Obras do cliente do serviço" id="og_cliente"></optgroup>
+                    <optgroup label="Outras obras" id="og_outras"></optgroup>
+                </select>
+                <input type="password" name="pass_seguranca" placeholder="Password de Segurança" required>
+                <div class="modal-btns">
+                    <button type="button" class="btn-cancelar" onclick="document.getElementById('modalConverter').classList.remove('show')">Cancelar</button>
+                    <button type="submit" class="btn-confirmar" style="background:#16a085;">Passar a relatório</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <script>
+        const OBRAS_CONV = <?= json_encode(array_map(fn($o) => ['id' => (int)$o['id'], 'c' => (int)$o['id_cliente'], 't' => ($o['referencia_obra'] ? $o['referencia_obra'] . ' · ' : '') . $o['nome'] . ($o['cliente_nome'] ? ' — ' . $o['cliente_nome'] : '') . ($o['estado'] === 'Concluída' ? ' (concluída)' : '')], $obras_conv), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        function abrirModalConverter(id, idCliente) {
+            document.getElementById('display_id_converter').innerText = id;
+            document.getElementById('input_converter_id').value = id;
+            const ogC = document.getElementById('og_cliente'), ogO = document.getElementById('og_outras');
+            ogC.innerHTML = ''; ogO.innerHTML = '';
+            OBRAS_CONV.forEach(o => { const op = new Option(o.t, o.id); (o.c === idCliente ? ogC : ogO).appendChild(op); });
+            ogC.style.display = ogC.children.length ? '' : 'none';
+            const sel = document.getElementById('sel_converter_obra');
+            sel.value = ogC.children.length === 1 ? ogC.children[0].value : '';
+            document.getElementById('modalConverter').classList.add('show');
+        }
+        function validarConverter() {
+            if (!document.getElementById('sel_converter_obra').value) { alert('Escolha a obra.'); return false; }
+            return true;
+        }
+        window.addEventListener('click', e => { if (e.target && e.target.id === 'modalConverter') e.target.classList.remove('show'); });
+    </script>
+    <?php endif; ?>
 
     <div class="modal" id="modalApagar">
         <div class="modal-content">

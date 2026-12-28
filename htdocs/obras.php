@@ -473,6 +473,7 @@ $csrf = gerar_csrf_token();
                             <div class="obra-rodape">
                                 <a class="btn-peq" href="obra_form.php?id=<?= $id ?>"><i class="fa-solid fa-pen-to-square"></i> Editar</a>
                                 <?php if ($is_admin): ?>
+                                    <a class="btn-peq" href="obra_corrigir.php?id=<?= $id ?>" title="Corrigir o cliente ou o nome da obra em todos os documentos com este número"><i class="fa-solid fa-pen-ruler"></i> Corrigir cliente / nome</a>
                                     <button type="button" class="btn-peq apagar" data-id="<?= $id ?>" data-nome="<?= htmlspecialchars($o['nome']) ?>"><i class="fa-solid fa-trash-can"></i> Apagar</button>
                                 <?php endif; ?>
                             </div>

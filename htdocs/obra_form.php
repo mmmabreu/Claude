@@ -13,6 +13,10 @@ if (file_exists('functions.php')) {
 } else { 
     function registrarLog($pdo, $acao, $modulo) { return true; } 
 }
+if (!function_exists('gerar_csrf_token')) {
+    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
+    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
+}
 
 // --- CORREÇÃO AUTOMÁTICA DA BASE DE DADOS ---
 try {
@@ -40,6 +44,7 @@ $primeiro_nome = explode(' ', trim($nome_completo))[0];
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 $modo_editar = !empty($id);
 $mensagem = ''; $tipo_mensagem = '';
+if (isset($_GET['editado'])) { $mensagem = "Obra guardada com sucesso."; $tipo_mensagem = "sucesso"; }
 
 // Buscar Clientes com morada
 $clientes = $pdo->query("SELECT id, nome, morada, cidade, codigo_postal FROM clientes WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
@@ -80,15 +85,32 @@ if ($modo_editar) {
 
 // --- PROCESSAR GRAVAÇÃO ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $id_cliente     = $_POST['id_cliente'];
-    $nome           = trim($_POST['nome']);
-    $referencia     = trim($_POST['referencia_obra']); 
-    $morada         = trim($_POST['morada']);
+    $id_cliente     = $_POST['id_cliente'] ?? '';
+    $nome           = trim($_POST['nome'] ?? '');
+    $referencia     = trim($_POST['referencia_obra'] ?? ''); 
+    $morada         = trim($_POST['morada'] ?? '');
     $km             = !empty($_POST['km']) ? str_replace(',', '.', $_POST['km']) : 0;
-    $estado         = $_POST['estado'];
+    $estado         = $_POST['estado'] ?? '';
+    if ($modo_editar) {
+        // O cliente, o nome e o número de uma obra existente só mudam em «Corrigir cliente / nome»
+        // (obra_corrigir.php), que corrige também todos os documentos com o mesmo número e pede a password.
+        $id_cliente = $obra['id_cliente'];
+        $nome       = $obra['nome'];
+        $referencia = $obra['referencia_obra'];
+    }
 
     try {
+        // REGRA DE OURO 7: token CSRF
+        if (!validar_csrf_token($_POST['csrf_token'] ?? '')) throw new Exception("A sessão expirou ou o pedido não é válido. Atualize a página e grave de novo.");
         if ($modo_editar) {
+            // NUNCA PERDER DADOS: cópia da obra antes de alterar (CREATE TABLE igual ao de obras.php)
+            $pdo->exec("CREATE TABLE IF NOT EXISTS obras_arquivo (
+                id INT AUTO_INCREMENT PRIMARY KEY, id_obra INT NOT NULL, acao VARCHAR(20) NOT NULL DEFAULT 'apagada',
+                dados_json LONGTEXT NOT NULL, planeamento_json LONGTEXT NULL, arquivado_por INT NULL, arquivado_em DATETIME NOT NULL, INDEX (id_obra)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            $pdo->prepare("INSERT INTO obras_arquivo (id_obra, acao, dados_json, planeamento_json, arquivado_por, arquivado_em) VALUES (?, 'alterada', ?, NULL, ?, NOW())")
+                ->execute([$id, json_encode($obra, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), (int)$_SESSION['user_id']]);
+
             $sql = "UPDATE obras SET id_cliente=?, nome=?, referencia_obra=?, morada=?, km=?, estado=?, data_alteracao=NOW() WHERE id=?";
             $pdo->prepare($sql)->execute([$id_cliente, $nome, $referencia, $morada, $km, $estado, $id]);
             registrarLog($pdo, "Editou Obra #$id: $nome", "Obras");
@@ -108,12 +130,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch (Exception $ex) { }
             registrarLog($pdo, "Criou Nova Obra #$novo_id: $nome", "Obras");
         }
-        header("Location: obras.php?editado=1");
+        // Depois de gravar: voltar à lista ou continuar na obra
+        $id_final = $modo_editar ? $id : (int)$novo_id;
+        if (($_POST['redirect_action'] ?? 'voltar') === 'continuar') header("Location: obra_form.php?id=" . (int)$id_final . "&editado=1");
+        else header("Location: obras.php?editado=1");
         exit;
     } catch (Exception $e) {
-        $mensagem = "Erro SQL ao gravar: " . $e->getMessage(); 
+        $mensagem = ($e instanceof PDOException) ? "Não foi possível gravar. Nada foi alterado." : $e->getMessage();
+        if ($e instanceof PDOException) error_log('obra_form.php: ' . $e->getMessage());
         $tipo_mensagem = "erro";
-        $obra = $_POST;
+        $obra = array_merge($obra ?? [], $_POST, $modo_editar ? ['id_cliente' => $id_cliente, 'nome' => $nome, 'referencia_obra' => $referencia] : []);
     }
 }
 ?>
@@ -122,7 +148,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title><?= $titulo_pagina ?> - Gestão MAB</title>
+    <title><?= htmlspecialchars($titulo_pagina) ?> - Gestão MAB</title>
+    <!-- REGRA DE OURO 8: ícone MAB no separador -->
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         * { font-family: system-ui, -apple-system, sans-serif; box-sizing: border-box; }
@@ -136,14 +165,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .nav-icon.active { color: #2ecc71; }
         
         .topbar-right { display: flex; align-items: center; gap: 20px; }
-        .btn-back { color: #576574; text-decoration: none; font-size: 20px; transition: color 0.2s; }
-        .btn-back:hover { color: #2ecc71; }
+        .btn-voltar { width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 1px solid #e8ecf1; color: #576574; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-size: 16px; transition: all 0.2s ease; box-shadow: 0 2px 6px rgba(0,0,0,0.04); flex-shrink: 0; }
+        .btn-voltar:hover { background: #eef2f6; color: #34495e; transform: translateX(-2px); }
+        .campo-fixo { background: #f7f9fc; border: 1px solid #e1e5ea; border-radius: 8px; padding: 11px 12px; font-weight: 600; color: #2c3e50; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .campo-fixo a { font-size: 12px; color: #2980b9; text-decoration: none; font-weight: 700; white-space: nowrap; }
+        .campo-fixo small { color: #95a5a6; font-weight: 500; }
+        .modal-gravar h3 { margin: 0 0 8px; color: #2c3e50; }
+        .modal-gravar p { color: #576574; margin: 0 0 18px; }
+        .modal-gravar .botoes { display: flex; flex-direction: column; gap: 10px; }
+        .modal-gravar .botoes button { padding: 14px; border-radius: 8px; border: none; font-weight: 700; font-size: 14px; cursor: pointer; font-family: inherit; }
+        .modal-gravar .b-voltar { background: #f1f2f6; color: #576574; }
+        .modal-gravar .b-continuar { background: #2ecc71; color: #fff; }
+        .modal-gravar .b-cancelar { background: none; color: #95a5a6; font-weight: 600 !important; padding: 6px !important; }
         
         .user-menu { position: relative; }
         .user-btn { background: #fdfdfd; border: 1px solid #f1f2f6; border-radius: 30px; font-size: 14px; font-weight: 600; color: #2c3e50; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 6px 15px 6px 6px; }
         .user-avatar { background: #e74c3c; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-size: 14px; border: 2px solid #fadbd8; }
         .dropdown-content { display: none; position: absolute; right: 0; top: 100%; background: #fff; min-width: 180px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); border-radius: 8px; border: 1px solid #f1f2f6; overflow: hidden; margin-top: 5px; z-index: 200; }
-        .user-menu:hover .dropdown-content { display: block; }
+        .user-menu.aberto .dropdown-content { display: block; }
+        @media (hover: hover) { .user-menu:hover .dropdown-content { display: block; } }
         .dropdown-content a { color: #576574; padding: 12px 20px; text-decoration: none; display: block; font-size: 14px; }
         .dropdown-content a:hover { background: #f0fff4; color: #2ecc71; }
 
@@ -198,20 +238,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body>
 
     <header class="topbar">
-        <div class="topbar-left"><a href="index.php"><img src="mab.png" alt="MAB" class="logo"></a></div>
-        <div class="topbar-center">
-            <a href="index.php" class="nav-icon" title="Início"><i class="fa-solid fa-house"></i></a>
-            <?php if ($is_admin || in_array('clientes', $meus_acessos)): ?><a href="clientes.php" class="nav-icon" title="Clientes"><i class="fa-solid fa-users"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('visitas', $meus_acessos)): ?><a href="visitas.php" class="nav-icon" title="Visitas"><i class="fa-solid fa-calendar-check"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('servicos', $meus_acessos)): ?><a href="servicos.php" class="nav-icon" title="Serviços"><i class="fa-solid fa-screwdriver-wrench"></i></a><?php endif; ?>
-            <a href="obras.php" class="nav-icon active" title="Obras"><i class="fa-solid fa-helmet-safety"></i></a>
-            <?php if ($is_admin || in_array('relatorios', $meus_acessos)): ?><a href="relatorios.php" class="nav-icon" title="Relatórios"><i class="fa-solid fa-clipboard-list"></i></a><?php endif; ?>
-            <?php if ($is_admin || in_array('orcamentos', $meus_acessos)): ?><a href="orcamentos.php" class="nav-icon" title="Orçamentos"><i class="fa-solid fa-file-invoice"></i></a><?php endif; ?>
-        </div>
+        <div class="topbar-left"><a href="index.php" title="Página inicial"><img src="mab.png" alt="MAB" class="logo"></a></div>
         <div class="topbar-right">
-            <a href="obras.php" class="btn-back" title="Voltar"><i class="fa-solid fa-arrow-left"></i></a>
+            <a href="obras.php" class="btn-voltar" title="Voltar" aria-label="Voltar"><i class="fa-solid fa-arrow-left"></i></a>
             <div class="user-menu">
-                <button class="user-btn">
+                <button type="button" class="user-btn">
                     <div class="user-avatar"><i class="fa-solid fa-user"></i></div>
                     <?= htmlspecialchars($primeiro_nome) ?>
                     <i class="fa-solid fa-caret-down" style="font-size: 12px; color: #95a5a6;"></i>
@@ -232,10 +263,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php endif; ?>
 
         <div class="page-header">
-            <h1 class="page-title"><?= $titulo_pagina ?></h1>
+            <h1 class="page-title"><?= htmlspecialchars($titulo_pagina) ?></h1>
         </div>
 
-        <form method="POST">
+        <form method="POST" id="formObra" onsubmit="return perguntarDestino()">
+            <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
+            <input type="hidden" name="redirect_action" id="redirect_action" value="voltar">
             <div class="card">
                 <h2>
                     <div style="display:flex; align-items:center; gap:8px;">
@@ -243,6 +276,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </div>
                 </h2>
                 
+<?php if ($modo_editar):
+                    $st_cn = $pdo->prepare("SELECT nome FROM clientes WHERE id = ?"); $st_cn->execute([(int)($obra['id_cliente'] ?? 0)]);
+                    $cliente_nome_atual = (string)$st_cn->fetchColumn(); ?>
+                <div class="form-group full">
+                    <label>Cliente Associado</label>
+                    <input type="hidden" name="id_cliente" id="id_cliente" value="<?= (int)($obra['id_cliente'] ?? 0) ?>">
+                    <div class="campo-fixo"><span><?= htmlspecialchars($cliente_nome_atual ?: '—') ?></span>
+                        <?php if ($is_admin): ?><a href="obra_corrigir.php?id=<?= (int)$id ?>"><i class="fa-solid fa-pen-ruler"></i> Corrigir cliente / nome em todos os documentos</a>
+                        <?php else: ?><small>Para corrigir, peça a um administrador.</small><?php endif; ?>
+                    </div>
+                </div>
+                <?php else: ?>
                 <div class="form-group full">
                     <label>Cliente Associado *</label>
                     <select name="id_cliente" id="id_cliente" required onchange="clienteAlterado()">
@@ -258,6 +303,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <?php endforeach; ?>
                     </select>
                 </div>
+                <?php endif; ?>
 
                 <?php if (!$modo_editar): ?>
                 <!-- BLOCO INTELIGENTE DE HERANÇA (Só aparece depois de escolher cliente) -->
@@ -305,7 +351,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 <div class="form-group full">
                     <label>Nome da Obra / Designação *</label>
-                    <input type="text" name="nome" id="nome_obra" value="<?= htmlspecialchars($obra['nome'] ?? '') ?>" required placeholder="Ex: Remodelação de Apartamento X">
+                    <?php if ($modo_editar): ?>
+                        <input type="hidden" name="nome" id="nome_obra" value="<?= htmlspecialchars($obra['nome'] ?? '') ?>">
+                        <div class="campo-fixo"><span><?= htmlspecialchars($obra['nome'] ?? '') ?></span><small>muda em «Corrigir cliente / nome»</small></div>
+                    <?php else: ?>
+                        <input type="text" name="nome" id="nome_obra" value="<?= htmlspecialchars($obra['nome'] ?? '') ?>" required placeholder="Ex: Remodelação de Apartamento X">
+                    <?php endif; ?>
                 </div>
             </div>
 
@@ -338,7 +389,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </form>
     </div>
 
+    <!-- Ao gravar: voltar à lista ou continuar na obra -->
+    <div class="modal" id="modalGravar">
+        <div class="modal-content modal-gravar" style="max-width: 400px;">
+            <h3><i class="fa-solid fa-floppy-disk" style="color:#2ecc71;"></i> Guardar obra</h3>
+            <p>O que pretende fazer depois de gravar?</p>
+            <div class="botoes">
+                <button type="button" class="b-voltar" onclick="gravarE('voltar')"><i class="fa-solid fa-arrow-left"></i> Gravar e voltar à lista</button>
+                <button type="button" class="b-continuar" onclick="gravarE('continuar')"><i class="fa-solid fa-pen-to-square"></i> Gravar e continuar na obra</button>
+                <button type="button" class="b-cancelar" onclick="document.getElementById('modalGravar').classList.remove('show')">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
     <script>
+        let destinoEscolhido = false;
+        function perguntarDestino() {
+            if (destinoEscolhido) return true;
+            document.getElementById('modalGravar').classList.add('show');
+            return false;
+        }
+        function gravarE(destino) {
+            const f = document.getElementById('formObra');
+            document.getElementById('modalGravar').classList.remove('show');
+            if (!f.checkValidity()) { f.reportValidity(); return; }   // falta um campo obrigatório
+            document.getElementById('redirect_action').value = destino;
+            destinoEscolhido = true;
+            f.submit();
+        }
+        window.addEventListener('click', e => { if (e.target.id === 'modalGravar') e.target.classList.remove('show'); });
+        // Menu do utilizador: abre com um toque em ecrãs táteis
+        (function () {
+            const menu = document.querySelector('.user-menu'); if (!menu) return;
+            menu.querySelector('.user-btn').addEventListener('click', ev => { ev.stopPropagation(); menu.classList.toggle('aberto'); });
+            document.addEventListener('click', () => menu.classList.remove('aberto'));
+        })();
+
         const REF_GERADA = "<?= htmlspecialchars($referencia_gerada ?? '', ENT_QUOTES, 'UTF-8') ?>";
         const MORADA_SEDE = "Rua Damião de Góis 213, 4700-028 Braga, Portugal";
 
