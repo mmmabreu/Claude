@@ -1,0 +1,160 @@
+# =====================================================================
+# Envio do site para o InfinityFree (mab.free.nf) por FTP
+#
+# Dados de acesso: só nos «Secrets» do GitHub (Settings → Secrets and variables → Actions):
+#   FTP_SERVIDOR    ex.: ftpupload.net
+#   FTP_UTILIZADOR  ex.: if0_12345678
+#   FTP_PASSWORD    a password FTP (a mesma do painel do InfinityFree)
+#
+# Regras:
+#   - NUNCA apaga nada no servidor: só envia ficheiros novos ou alterados.
+#   - Ficheiros que só existem no servidor (db.php, imagens/, fotos, DC.pdf, FE.pdf, assina.png, …)
+#     não são tocados.
+#   - O servidor guarda em htdocs/.mab_envio a última versão enviada; cada envio automático
+#     manda só o que mudou desde essa versão.
+#   - O envio automático (a cada alteração) só funciona depois do primeiro envio,
+#     feito à mão em Actions → «Enviar site» → modo «primeiro_envio».
+#
+# Modos (Actions → «Enviar site» → Run workflow):
+#   comparar        descarrega do site cada ficheiro do repositório e diz quais são diferentes
+#                   ou não existem. Não envia nada.
+#   primeiro_envio  envia TODOS os ficheiros do repositório (substitui os do site com o mesmo nome)
+#                   e marca a versão enviada.
+#   enviar          envia só o que mudou desde o último envio (o mesmo que o envio automático).
+# =====================================================================
+name: Enviar site
+
+on:
+  push:
+    branches: [main]
+    paths: ['htdocs/**']
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'comparar / primeiro_envio / enviar'
+        required: true
+        default: comparar
+        type: choice
+        options: [comparar, primeiro_envio, enviar]
+
+concurrency:
+  group: enviar-site
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FTP_SERVIDOR: ${{ secrets.FTP_SERVIDOR }}
+      FTP_UTILIZADOR: ${{ secrets.FTP_UTILIZADOR }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      PASTA_REMOTA: htdocs
+      MODO: ${{ github.event_name == 'push' && 'enviar' || inputs.modo }}
+    steps:
+      - name: Obter o código
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verificar os dados de acesso
+        run: |
+          if [ -z "$FTP_SERVIDOR" ] || [ -z "$FTP_UTILIZADOR" ] || [ -z "$FTP_PASSWORD" ]; then
+            echo "::error::Faltam os Secrets FTP_SERVIDOR, FTP_UTILIZADOR e/ou FTP_PASSWORD (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          # Ficheiro de credenciais do curl (a password nunca aparece na linha de comandos nem no registo)
+          umask 077
+          printf 'machine %s\nlogin %s\npassword %s\n' "$FTP_SERVIDOR" "$FTP_UTILIZADOR" "$FTP_PASSWORD" > "$RUNNER_TEMP/netrc"
+          echo "Modo: $MODO"
+
+      - name: Ler a última versão enviada
+        id: marca
+        run: |
+          base="ftp://$FTP_SERVIDOR/$PASTA_REMOTA"
+          if curl -sS --ssl --netrc-file "$RUNNER_TEMP/netrc" "$base/.mab_envio" -o "$RUNNER_TEMP/marca" 2>/dev/null; then
+            echo "commit=$(head -c 40 "$RUNNER_TEMP/marca" | tr -cd '0-9a-f')" >> "$GITHUB_OUTPUT"
+          else
+            echo "commit=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Comparar o site com o repositório
+        if: env.MODO == 'comparar'
+        run: |
+          base="ftp://$FTP_SERVIDOR/$PASTA_REMOTA"
+          dif=0; falta=0; igual=0
+          mkdir -p "$RUNNER_TEMP/site"
+          while IFS= read -r f; do
+            rel="${f#htdocs/}"
+            dest="$RUNNER_TEMP/site/$rel"; mkdir -p "$(dirname "$dest")"
+            if curl -sS --ssl --netrc-file "$RUNNER_TEMP/netrc" "$base/$rel" -o "$dest" 2>/dev/null; then
+              if cmp -s "$f" "$dest"; then igual=$((igual+1)); else echo "DIFERENTE  $rel"; dif=$((dif+1)); fi
+            else
+              echo "NÃO EXISTE $rel"; falta=$((falta+1))
+            fi
+          done < <(git ls-files htdocs)
+          echo "----"
+          echo "Iguais: $igual · Diferentes: $dif · Não existem no site: $falta"
+          echo "Última versão enviada (marca no site): ${{ steps.marca.outputs.commit || 'nenhuma (ainda não houve primeiro envio)' }}"
+          {
+            echo "### Comparação site × repositório"
+            echo "- Iguais: **$igual**"
+            echo "- Diferentes: **$dif**"
+            echo "- Não existem no site: **$falta**"
+            echo "Nada foi enviado. A lista completa está no registo do passo «Comparar o site com o repositório»."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Escolher os ficheiros a enviar
+        id: lista
+        if: env.MODO != 'comparar'
+        run: |
+          ultimo="${{ steps.marca.outputs.commit }}"
+          if [ "$MODO" = "primeiro_envio" ]; then
+            git ls-files htdocs > "$RUNNER_TEMP/enviar.txt"
+          elif [ -z "$ultimo" ]; then
+            echo "::warning::Ainda não houve o primeiro envio: nada foi enviado. Corra «Enviar site» à mão no modo «comparar» e depois «primeiro_envio»."
+            : > "$RUNNER_TEMP/enviar.txt"
+          elif ! git cat-file -e "$ultimo^{commit}" 2>/dev/null; then
+            echo "::error::A versão marcada no site ($ultimo) não existe no repositório. Corra «comparar» e depois «primeiro_envio»."
+            exit 1
+          else
+            # Só ficheiros adicionados, alterados ou renomeados (nunca se apaga nada no servidor)
+            git diff --name-only --diff-filter=ACMRT "$ultimo" HEAD -- htdocs > "$RUNNER_TEMP/enviar.txt"
+          fi
+          echo "n=$(grep -c . "$RUNNER_TEMP/enviar.txt" || true)" >> "$GITHUB_OUTPUT"
+          echo "Ficheiros a enviar:"; cat "$RUNNER_TEMP/enviar.txt"
+
+      - name: Enviar por FTP
+        if: env.MODO != 'comparar' && steps.lista.outputs.n != '0'
+        run: |
+          base="ftp://$FTP_SERVIDOR/$PASTA_REMOTA"
+          ok=0; erro=0
+          while IFS= read -r f; do
+            [ -f "$f" ] || continue
+            rel="${f#htdocs/}"
+            if curl -sS --ssl --netrc-file "$RUNNER_TEMP/netrc" --ftp-create-dirs --retry 3 --retry-delay 5 -T "$f" "$base/$rel"; then
+              echo "enviado  $rel"; ok=$((ok+1))
+            else
+              echo "::error::Falhou: $rel"; erro=$((erro+1))
+            fi
+          done < "$RUNNER_TEMP/enviar.txt"
+          echo "Enviados: $ok · Falharam: $erro"
+          echo "### Envio: $ok ficheiro(s) enviado(s), $erro com erro" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$erro" -gt 0 ]; then
+            echo "::error::Houve ficheiros que não foram enviados: a marca da versão NÃO foi atualizada (o próximo envio tenta de novo)."
+            exit 1
+          fi
+
+      - name: Marcar a versão enviada
+        if: env.MODO != 'comparar' && (steps.lista.outputs.n != '0' || env.MODO == 'primeiro_envio')
+        run: |
+          git rev-parse HEAD > "$RUNNER_TEMP/.mab_envio"
+          curl -sS --ssl --netrc-file "$RUNNER_TEMP/netrc" -T "$RUNNER_TEMP/.mab_envio" "ftp://$FTP_SERVIDOR/$PASTA_REMOTA/.mab_envio"
+          echo "Versão marcada no site: $(cat "$RUNNER_TEMP/.mab_envio")"
+
+      - name: Limpar os dados de acesso
+        if: always()
+        run: rm -f "$RUNNER_TEMP/netrc"
