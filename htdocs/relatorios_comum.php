@@ -57,3 +57,17 @@ function relatoriosTotalHoras($h1_ent, $h1_sai, $h2_ent, $h2_sai) {
     if (!empty($h2_ent) && !empty($h2_sai)) { $x = (strtotime($h2_sai) - strtotime($h2_ent)) / 3600; if ($x > 0) $t += $x; }
     return $t;
 }
+
+// Dois registos (serviço ou relatório) coincidem no horário se algum período de um se sobrepõe a algum do outro.
+// $a e $b: arrays com h1_entrada, h1_saida, h2_entrada, h2_saida (HH:MM ou HH:MM:SS).
+function relatoriosHorarioCoincide($a, $b) {
+    $per = function ($r) {
+        $l = [];
+        foreach ([['h1_entrada', 'h1_saida'], ['h2_entrada', 'h2_saida']] as [$e, $s]) {
+            if (!empty($r[$e]) && !empty($r[$s]) && strtotime($r[$s]) > strtotime($r[$e])) $l[] = [strtotime($r[$e]), strtotime($r[$s])];
+        }
+        return $l;
+    };
+    foreach ($per($a) as [$a1, $a2]) foreach ($per($b) as [$b1, $b2]) if ($a1 < $b2 && $b1 < $a2) return true;
+    return false;
+}

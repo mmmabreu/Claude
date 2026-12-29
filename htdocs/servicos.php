@@ -112,7 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['converter_ids'])) {
             $pdo->beginTransaction();
             $st_s = $pdo->prepare("SELECT * FROM servicos WHERE id = ?");
             $ins = $pdo->prepare("INSERT INTO relatorios_obra (id_obra, data_relatorio, colaborador_1, h1_entrada, h1_saida, h2_entrada, h2_saida, total_horas, trabalho_realizado, materiais, faturas, custo_refeicao_1, trabalho_extra, foi_sozinho) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,?)");
-            $feitos = []; $saltados = []; $ids_rel = []; $datas = [];
+            $feitos = []; $saltados = []; $ids_rel = []; $datas = []; $validos = []; $n_carrinha = 0;
             foreach ($ids_conv as $id_conv) {
                 $st_s->execute([$id_conv]);
                 $srv = $st_s->fetch(PDO::FETCH_ASSOC);
@@ -122,11 +122,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['converter_ids'])) {
                 if (!empty($srv['colaborador_1'])) $colabs[] = [(int)$srv['colaborador_1'], $srv['custo_refeicao_1'] ?? null];
                 if (!empty($srv['colaborador_2'])) $colabs[] = [(int)$srv['colaborador_2'], $srv['custo_refeicao_2'] ?? null];
                 if (!$colabs) { $saltados[] = "#$id_conv (sem colaborador)"; continue; }
+                $validos[$id_conv] = [$srv, $colabs];
+            }
+            // Mesma carrinha (automático): serviços do mesmo dia com horários que se sobrepõem,
+            // entre si ou com relatórios que já existem nessa obra e nesse dia, contam como uma só viagem.
+            $st_rel_dia = $pdo->prepare("SELECT h1_entrada, h1_saida, h2_entrada, h2_saida FROM relatorios_obra WHERE id_obra = ? AND data_relatorio = ?");
+            foreach ($validos as $id_conv => [$srv, $colabs]) {
+                $partilhou = count($colabs) > 1;
+                foreach ($validos as $id_out => [$outro, $c2]) {
+                    if ($id_out !== $id_conv && $outro['data_servico'] === $srv['data_servico'] && relatoriosHorarioCoincide($srv, $outro)) { $partilhou = true; break; }
+                }
+                if (!$partilhou) {
+                    $st_rel_dia->execute([$id_obra_conv, $srv['data_servico']]);
+                    foreach ($st_rel_dia->fetchAll(PDO::FETCH_ASSOC) as $r) if (relatoriosHorarioCoincide($srv, $r)) { $partilhou = true; break; }
+                }
+                if ($partilhou && count($colabs) === 1) $n_carrinha++;
+                $validos[$id_conv][2] = $partilhou ? 0 : 1;
+            }
+            foreach ($validos as $id_conv => [$srv, $colabs, $foi_sozinho]) {
 
                 servicosArquivar($pdo, $id_conv, 'passou_a_relatorio');
                 $total_horas = relatoriosTotalHoras($srv['h1_entrada'], $srv['h1_saida'], $srv['h2_entrada'], $srv['h2_saida']);
                 $trabalho = trim((string)$srv['trabalho_realizado']) . "\n(Registado inicialmente como serviço n.º $id_conv.)";
-                $foi_sozinho = count($colabs) === 1 ? 1 : 0;
                 foreach ($colabs as $i => [$colab, $refeicao]) {
                     $ins->execute([$id_obra_conv, $srv['data_servico'], $colab, $srv['h1_entrada'] ?: null, $srv['h1_saida'] ?: null, $srv['h2_entrada'] ?: null, $srv['h2_saida'] ?: null,
                         $total_horas, $trabalho,
@@ -144,6 +161,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['converter_ids'])) {
             if ($feitos) {
                 registrarLog($pdo, "Passou o(s) Serviço(s) #" . implode(', #', $feitos) . " a Relatório(s) de Obra #" . implode(', #', $ids_rel) . " (obra {$obra_conv['referencia_obra']}); cópia em servicos_arquivo", "Serviços");
                 $mensagem = count($feitos) . " serviço(s) passaram a relatório de obra («{$obra_conv['nome']}»): " . count($ids_rel) . " relatório(s) criado(s). Os serviços ficam copiados no arquivo."
+                          . ($n_carrinha ? " $n_carrinha com horário coincidente: contados na mesma carrinha (km divididos)." : "")
                           . ($saltados ? " Não passaram: " . implode(', ', $saltados) . "." : "");
                 $tipo_mensagem = "sucesso";
             } else {
@@ -507,7 +525,7 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
     <div class="modal" id="modalConverter">
         <div class="modal-content" style="max-width: 460px; text-align: left;">
             <h3 style="color:#16a085; margin-top:0;"><i class="fa-solid fa-helmet-safety"></i> Passar a relatório de obra</h3>
-            <p style="color:#576574; font-size:13px;"><span id="display_conv_txt"></span> passa a relatório de obra (um relatório por colaborador), com as mesmas horas, trabalho, material, faturas e refeições. As despesas da obra nesse dia são recalculadas. Os serviços saem da lista e ficam copiados no arquivo, com as fotos.</p>
+            <p style="color:#576574; font-size:13px;"><span id="display_conv_txt"></span> passa a relatório de obra (um relatório por colaborador), com as mesmas horas, trabalho, material, faturas e refeições. As despesas da obra nesse dia são recalculadas; serviços do mesmo dia com horários coincidentes contam como a mesma carrinha (km divididos). Os serviços saem da lista e ficam copiados no arquivo, com as fotos.</p>
             <form method="POST" onsubmit="return validarConverter()">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
                 <input type="hidden" name="converter_ids" id="input_converter_ids">
