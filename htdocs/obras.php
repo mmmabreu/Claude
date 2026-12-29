@@ -433,6 +433,7 @@ $csrf = gerar_csrf_token();
                                     <span class="ref vazia">Sem referência</span>
                                 <?php endif; ?>
                                 <span class="badge b-<?= $ek ?>"><?= htmlspecialchars($o['estado'] ?: 'Sem estado') ?></span>
+                                <?php if (($o['tipo'] ?? '') === 'Instalação'): ?><span class="badge" style="background:#eaf2f8; color:#2471a3;" title="Criada a partir de uma ficha CCTV"><i class="fa-solid fa-video"></i> Instalação</span><?php endif; ?>
                             </div>
 
                             <h3 class="obra-nome"><a href="obra_form.php?id=<?= $id ?>" title="Abrir a ficha da obra"><?= htmlspecialchars($o['nome']) ?></a></h3>
