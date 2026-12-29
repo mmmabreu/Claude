@@ -423,6 +423,7 @@ function getCorValidade($data_limite) {
                                     <a href="termo_scie_pdf.php?id=<?= $t['id'] ?>&doc=relatorio" target="_blank" class="btn-icon" title="Imprimir Relatório de Intervenção" style="color:#8e44ad;"><i class="fa-solid fa-file-pdf"></i></a>
                                     
                                     <a href="termo_scie_form.php?id=<?= $t['id'] ?>" class="btn-icon" title="Editar"><i class="fa-solid fa-pen-to-square"></i></a>
+                                <a href="termo_scie_form.php?duplicar=<?= (int)$t['id'] ?>&amp;tipo=<?= urlencode($t['tipo_documento'] ?? '') ?>" class="btn-icon" title="Duplicar (cria um registo novo com estes dados)" style="color:#27ae60;"><i class="fa-solid fa-copy"></i></a>
                                     
                                     <!-- BOTÃO DUPLICAR -->
                                     <button type="button" onclick="abrirModalDuplicar(<?= $t['id'] ?>)" class="btn-icon btn-dup" title="Duplicar"><i class="fa-solid fa-copy"></i></button>

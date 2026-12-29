@@ -119,6 +119,21 @@ if ($modo_editar) {
     }
     $titulo_pagina = "Nova Instalação CCTV";
     $doc = ['referencia_termo' => $referencia_gerada, 'data_emissao' => date('Y-m-d'), 'dominio_valor' => '50.00'];
+
+    // DUPLICAR: registo novo já preenchido com os dados de outro (só fica gravado ao carregar em Gravar; as fotos não são copiadas)
+    $id_duplicar = filter_input(INPUT_GET, 'duplicar', FILTER_VALIDATE_INT);
+    if ($id_duplicar) {
+        $st_d = $pdo->prepare("SELECT * FROM termos_cctv WHERE id = ?"); $st_d->execute([$id_duplicar]);
+        if ($orig = $st_d->fetch(PDO::FETCH_ASSOC)) {
+            $camaras_view = json_decode($orig['camaras_json'] ?? '[]', true) ?: [];
+            $ref_orig = $orig['referencia_termo'] ?? '';
+            unset($orig['id']);
+            $doc = array_merge($orig, ['referencia_termo' => $referencia_gerada, 'data_emissao' => date('Y-m-d')]);
+            $titulo_pagina = "Nova Instalação CCTV (cópia do Nº " . $ref_orig . ")";
+            $mensagem = "Cópia da ficha Nº " . $ref_orig . ": reveja os dados (cliente, instalação, data…) e grave para criar a nova ficha.";
+            $tipo_mensagem = "sucesso";
+        }
+    }
 }
 
 // 2. PROCESSAR GRAVAÇÃO

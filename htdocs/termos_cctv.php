@@ -294,6 +294,7 @@ usort($dominios_a_cobrar, fn($a, $b) => $a['dom_dias'] <=> $b['dom_dias']);
                                         <a href="termo_cctv_manual_pdf.php?id=<?= $inst['id'] ?>" target="_blank" class="btn-acao btn-manual" title="Imprimir Manual do Sistema"><i class="fa-solid fa-book-open"></i></a>
                                         <a href="termo_cctv_pdf.php?id=<?= $inst['id'] ?>" target="_blank" class="btn-acao btn-imprimir" title="Imprimir Ficha de Instalação / Auto de Entrega"><i class="fa-solid fa-print"></i></a>
                                         <a href="termo_cctv_form.php?id=<?= $inst['id'] ?>" class="btn-acao" title="Editar Registo"><i class="fa-solid fa-pen-to-square"></i></a>
+                                <a href="termo_cctv_form.php?duplicar=<?= (int)$inst['id'] ?>" class="btn-acao" title="Duplicar (cria um registo novo com estes dados)" style="color:#27ae60;"><i class="fa-solid fa-copy"></i></a>
                                         
                                         <?php if($is_admin): ?>
                                             <button type="button" onclick="abrirModalApagar(<?= $inst['id'] ?>, '<?= addslashes(htmlspecialchars($inst['referencia_termo'])) ?>')" class="btn-acao btn-del" title="Eliminar Definitivamente"><i class="fa-solid fa-trash-can"></i></button>

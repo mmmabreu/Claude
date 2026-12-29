@@ -114,6 +114,7 @@ $termos = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
                                 <div class="acoes">
                                     <a href="termo_analise_pdf.php?id=<?= $t['id'] ?>" target="_blank" class="btn-icon" title="PDF"><i class="fa-solid fa-file-pdf"></i></a>
                                     <a href="termo_analise_form.php?id=<?= $t['id'] ?>" class="btn-icon" title="Editar"><i class="fa-solid fa-pen-to-square"></i></a>
+                                <a href="termo_analise_form.php?duplicar=<?= (int)$t['id'] ?>" class="btn-icon" title="Duplicar (cria um registo novo com estes dados)" style="color:#27ae60;"><i class="fa-solid fa-copy"></i></a>
                                     <?php if($is_admin): ?>
                                         <a href="#" onclick="abrirModalApagar(<?= $t['id'] ?>)" class="btn-icon" style="color:#e74c3c;"><i class="fa-solid fa-trash-can"></i></a>
                                     <?php endif; ?>

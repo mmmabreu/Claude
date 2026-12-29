@@ -544,6 +544,7 @@ $tipos_pdf = [
                             <div style="display:flex; justify-content:center; gap:8px;">
                                 <a href="vistoria_quadros_pdf.php?id=<?= $v['id'] ?>" target="_blank" class="btn-acao btn-imprimir" title="Imprimir Vistoria"><i class="fa-solid fa-print"></i></a>
                                 <a href="vistoria_quadros_form.php?id=<?= $v['id'] ?>" class="btn-acao" title="Editar"><i class="fa-solid fa-pen-to-square"></i></a>
+                                <a href="vistoria_quadros_form.php?duplicar=<?= (int)$v['id'] ?>" class="btn-acao" title="Duplicar (cria um registo novo com estes dados)" style="color:#27ae60;"><i class="fa-solid fa-copy"></i></a>
 
                                 <button type="button" onclick="abrirModalDuplicarVistoria(<?= $v['id'] ?>)" class="btn-acao btn-dup" title="Duplicar Vistoria"><i class="fa-solid fa-copy"></i></button>
 
@@ -590,6 +591,7 @@ $tipos_pdf = [
                             <div style="display:flex; justify-content:center; gap:8px;">
                                 <a href="vistoria_instalacao_pdf.php?id=<?= (int)$vi['id'] ?>" target="_blank" class="btn-acao btn-imprimir" title="Imprimir Vistoria"><i class="fa-solid fa-print"></i></a>
                                 <a href="vistoria_instalacao_form.php?id=<?= (int)$vi['id'] ?>" class="btn-acao" title="Ver / Editar"><i class="fa-solid fa-pen-to-square"></i></a>
+                                <a href="vistoria_instalacao_form.php?duplicar=<?= (int)$vi['id'] ?>" class="btn-acao" title="Duplicar (cria um registo novo com estes dados)" style="color:#27ae60;"><i class="fa-solid fa-copy"></i></a>
                                 <?php if($is_admin): ?>
                                     <button type="button" onclick="abrirModalApagarVistoriaInstalacao(<?= (int)$vi['id'] ?>, '<?= htmlspecialchars(addslashes($vi['ref_mostrar'] !== '' ? $vi['ref_mostrar'] : '#' . $vi['id']), ENT_QUOTES) ?>')" class="btn-acao btn-del" title="Eliminar"><i class="fa-solid fa-trash-can"></i></button>
                                 <?php endif; ?>
@@ -642,6 +644,7 @@ $tipos_pdf = [
                                 <div style="display:flex; justify-content:center; gap:8px;">
                                     <button onclick="abrirImpressao(<?= $t['id'] ?>, '<?= addslashes(htmlspecialchars($t['nome_obra'] ?? 'N/D', ENT_QUOTES)) ?>')" class="btn-acao btn-imprimir" title="Imprimir PDFs"><i class="fa-solid fa-print"></i></button>
                                     <a href="termo_eletrico_form.php?id=<?= $t['id'] ?>" class="btn-acao" title="Editar"><i class="fa-solid fa-pen-to-square"></i></a>
+                                <a href="termo_eletrico_form.php?duplicar=<?= (int)$t['id'] ?>" class="btn-acao" title="Duplicar (cria um registo novo com estes dados)" style="color:#27ae60;"><i class="fa-solid fa-copy"></i></a>
                                     <button type="button" onclick="abrirModalDuplicar(<?= $t['id'] ?>)" class="btn-acao btn-dup" title="Duplicar Registo"><i class="fa-solid fa-copy"></i></button>
                                     <?php if($is_admin): ?>
                                         <button type="button" onclick="abrirModalApagar(<?= $t['id'] ?>, '<?= addslashes(htmlspecialchars($t['referencia_termo'])) ?>')" class="btn-acao btn-del" title="Eliminar"><i class="fa-solid fa-trash-can"></i></button>

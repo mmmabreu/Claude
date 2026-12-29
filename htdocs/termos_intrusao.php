@@ -228,6 +228,7 @@ $instalacoes = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                         <a href="termo_intrusao_pdf.php?id=<?= $inst['id'] ?>" target="_blank" class="btn-acao btn-imprimir" title="Imprimir Auto de Entrega"><i class="fa-solid fa-print"></i></a>
                                         
                                         <a href="termo_intrusao_form.php?id=<?= $inst['id'] ?>" class="btn-acao" title="Editar Registo"><i class="fa-solid fa-pen-to-square"></i></a>
+                                <a href="termo_intrusao_form.php?duplicar=<?= (int)$inst['id'] ?>" class="btn-acao" title="Duplicar (cria um registo novo com estes dados)" style="color:#27ae60;"><i class="fa-solid fa-copy"></i></a>
                                         
                                         <?php if($is_admin): ?>
                                             <button type="button" onclick="abrirModalApagar(<?= $inst['id'] ?>, '<?= addslashes(htmlspecialchars($inst['referencia_termo'])) ?>')" class="btn-acao btn-del" title="Eliminar Definitivamente"><i class="fa-solid fa-trash-can"></i></button>

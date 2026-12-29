@@ -177,6 +177,7 @@ $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
                                 <a class="btn-ic termo" href="termo_ited_pdf.php?id=<?= (int)$t['id'] ?>&amp;doc=termo" target="_blank" title="Termo de responsabilidade"><i class="fa-solid fa-file-signature"></i></a>
                                 <a class="btn-ic rel" href="termo_ited_pdf.php?id=<?= (int)$t['id'] ?>&amp;doc=relatorio" target="_blank" title="Relatório de ensaios dos pontos RJ45"><i class="fa-solid fa-file-lines"></i></a>
                                 <a class="btn-ic" href="termo_ited_form.php?id=<?= (int)$t['id'] ?>" title="Editar"><i class="fa-solid fa-pen-to-square"></i></a>
+                                <a href="termo_ited_form.php?duplicar=<?= (int)$t['id'] ?>" class="btn-ic" title="Duplicar (cria um registo novo com estes dados)" style="color:#27ae60;"><i class="fa-solid fa-copy"></i></a>
                                 <?php if ($is_admin): ?><button type="button" class="btn-ic del" title="Apagar" onclick="abrirApagar(<?= (int)$t['id'] ?>)"><i class="fa-solid fa-trash-can"></i></button><?php endif; ?>
                             </div>
                         </td>

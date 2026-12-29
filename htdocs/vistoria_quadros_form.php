@@ -121,6 +121,22 @@ foreach ($linhas_vistoria as $lv) {
     if (is_array($arr)) { foreach ($arr as $f) { $fotos_antigas[] = basename($f); } }
 }
 
+// DUPLICAR: registo novo já preenchido com os dados de outro (só fica gravado ao carregar em Gravar; as fotos não são copiadas)
+$id_duplicar = filter_input(INPUT_GET, 'duplicar', FILTER_VALIDATE_INT);
+if (!$modo_editar && $id_duplicar && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    $st_d = $pdo->prepare("SELECT * FROM vistorias_quadros WHERE id = ?"); $st_d->execute([$id_duplicar]);
+    if ($orig = $st_d->fetch(PDO::FETCH_ASSOC)) {
+        $st_dl = $pdo->prepare("SELECT * FROM vistorias_quadros_linhas WHERE id_vistoria = ? ORDER BY id ASC"); $st_dl->execute([$id_duplicar]);
+        $linhas_vistoria = array_map(function ($r) { unset($r['id'], $r['id_vistoria']); $r['fotos'] = '[]'; return $r; }, $st_dl->fetchAll(PDO::FETCH_ASSOC));
+        $ref_orig = $orig['referencia'] ?? '';
+        unset($orig['id']);
+        $orig['referencia'] = $referencia_gerada; $orig['data_vistoria'] = date('Y-m-d');
+        $doc = $orig;
+        $titulo_pagina = "Nova Vistoria de Quadros (cópia do Nº $ref_orig)";
+        $mensagem = sprintf('Cópia do Nº %s: reveja os dados (cliente, obra, data…) e grave para criar o novo registo.', $ref_orig); $tipo_mensagem = "sucesso";
+    }
+}
+
 // 2. PROCESSAR GRAVAÇÃO
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $fotos_novas_gravadas = []; // para limpar ficheiros se a gravação falhar

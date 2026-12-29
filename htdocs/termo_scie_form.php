@@ -122,6 +122,27 @@ $TIPOS_INSTALACAO = ['sadi', 'iluminacao_emergencia', 'sinalizacao'];
 $e_instalacao = in_array($tipo_documento_get, $TIPOS_INSTALACAO, true);
 $T_OBRA = $e_instalacao ? 'Instalação' : 'Obra';
 
+// DUPLICAR: registo novo já preenchido com os dados de outro (só fica gravado ao carregar em Gravar; as fotos não são copiadas)
+$id_duplicar = filter_input(INPUT_GET, 'duplicar', FILTER_VALIDATE_INT);
+if (!$modo_editar && $id_duplicar && !isset($_GET['ajax_save'])) {
+    $st_d = $pdo->prepare("SELECT * FROM termos_scie WHERE id = ?"); $st_d->execute([$id_duplicar]);
+    if ($orig = $st_d->fetch(PDO::FETCH_ASSOC)) {
+        $tipo_documento_get = $orig['tipo_documento'];
+        $e_instalacao = in_array($tipo_documento_get, $TIPOS_INSTALACAO, true);
+        $T_OBRA = $e_instalacao ? 'Instalação' : 'Obra';
+        $dados_json = json_decode($orig['dados_json'], true) ?: [];
+        $st_di = $pdo->prepare("SELECT * FROM termos_scie_items WHERE id_termo = ? ORDER BY id ASC"); $st_di->execute([$id_duplicar]);
+        $central_inicial = []; $eqs_tabela = [];
+        foreach ($st_di->fetchAll(PDO::FETCH_ASSOC) as $e) {
+            unset($e['id'], $e['id_termo']);
+            if (trim($e['numero']) === 'C' && empty($central_inicial)) $central_inicial = $e; else $eqs_tabela[] = $e;
+        }
+        $termo_data = ['id_obra' => $orig['id_obra'], 'tipo_intervencao' => $orig['tipo_intervencao'] ?? 'manutencao', 'data_emissao' => date('Y-m-d'), 'estado' => 'Rascunho'];
+        $mensagem = "Cópia do termo #" . (int)$id_duplicar . ": reveja os dados (cliente, obra, data…) e grave para criar o novo termo.";
+        $tipo_mensagem = "sucesso";
+    }
+}
+
 // --- UTILITÁRIOS DE NIF ---
 function validarNIF($nif) {
     $nif = preg_replace('/[^0-9]/', '', $nif);
@@ -441,6 +462,7 @@ foreach ($obras as $ob) if ((string)$ob['id'] === (string)($termo_data['id_obra'
                 <?= $modo_editar ? 'Editar' : 'Novo' ?>: <?= $tipos_doc[$tipo_documento_get]['label'] ?>
             </h1>
         </div>
+        <?php if ($mensagem): ?><div style="background:#e9f7ef; color:#1e8449; border:1px solid #c8e6c9; padding:12px 15px; border-radius:8px; margin-bottom:15px; font-size:13px;"><i class="fa-solid fa-copy"></i> <?= htmlspecialchars($mensagem) ?></div><?php endif; ?>
 
         <form id="formScie" onsubmit="event.preventDefault(); salvarTermo();">
             <input type="hidden" name="tipo_documento_real" value="<?= htmlspecialchars($tipo_documento_get) ?>">

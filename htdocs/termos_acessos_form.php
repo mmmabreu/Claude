@@ -52,6 +52,29 @@ if ($modo_editar) {
     unset($c);
 }
 
+// DUPLICAR: registo novo já preenchido com os dados de outro (só fica gravado ao carregar em Gravar; as fotos não são copiadas)
+$id_duplicar = filter_input(INPUT_GET, 'duplicar', FILTER_VALIDATE_INT);
+$aviso_duplicar = '';
+if (!$modo_editar && $id_duplicar && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    $st = $pdo->prepare("SELECT * FROM termos_acessos WHERE id = ?"); $st->execute([$id_duplicar]);
+    if ($orig = $st->fetch(PDO::FETCH_ASSOC)) {
+        $st = $pdo->prepare("SELECT * FROM termos_acessos_controladoras WHERE id_termo = ? ORDER BY ordem ASC, id ASC"); $st->execute([$id_duplicar]);
+        $ctrls_db = $st->fetchAll(PDO::FETCH_ASSOC);
+        $st = $pdo->prepare("SELECT * FROM termos_acessos_portas WHERE id_termo = ? ORDER BY numero ASC, id ASC"); $st->execute([$id_duplicar]);
+        $portas_todas = $st->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($ctrls_db as &$c) {
+            $c['portas'] = array_values(array_map(function ($p) { unset($p['id'], $p['id_termo'], $p['id_controladora']); return $p; },
+                array_filter($portas_todas, fn($p) => (int)$p['id_controladora'] === (int)$c['id'])));
+            unset($c['id'], $c['id_termo']);
+        }
+        unset($c);
+        $aviso_duplicar = "Cópia do Nº " . ($orig['referencia'] ?? '') . ": reveja os dados (cliente, obra, data…) e grave para criar o novo registo.";
+        unset($orig['id'], $orig['referencia']);
+        if (array_key_exists('data_instalacao', $orig)) $orig['data_instalacao'] = date('Y-m-d');
+        $reg = $orig;
+    }
+}
+
 // Técnicos = funcionários ativos
 $tecnicos = [];
 try {
@@ -421,6 +444,7 @@ $JS = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP;
     </header>
 
     <div class="container">
+        <?php if (!empty($aviso_duplicar)): ?><div class="alert" style="background:#e9f7ef; color:#1e8449; border:1px solid #c8e6c9;"><i class="fa-solid fa-copy"></i> <?= htmlspecialchars($aviso_duplicar) ?></div><?php endif; ?>
         <?php if ($erro_msg): ?>
             <div class="alert alert-erro"><i class="fa-solid fa-circle-exclamation"></i> <?= htmlspecialchars($erro_msg) ?></div>
         <?php endif; ?>

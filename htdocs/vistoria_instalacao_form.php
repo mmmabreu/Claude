@@ -170,6 +170,26 @@ if ($modo_editar) {
     $titulo_pagina = "Nova Vistoria de Instalação";
 }
 
+// DUPLICAR: registo novo já preenchido com os dados de outro (só fica gravado ao carregar em Gravar; as fotos não são copiadas)
+$id_duplicar = filter_input(INPUT_GET, 'duplicar', FILTER_VALIDATE_INT);
+if (!$modo_editar && $id_duplicar && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    $st_d = $pdo->prepare("SELECT * FROM vistorias_instalacao WHERE id = ?"); $st_d->execute([$id_duplicar]);
+    if ($orig = $st_d->fetch(PDO::FETCH_ASSOC)) {
+        $sem_ids = fn($rows) => array_map(function ($r) { unset($r['id'], $r['id_vistoria']); return $r; }, $rows);
+        $st_dp = $pdo->prepare("SELECT * FROM vistorias_instalacao_pisos WHERE id_vistoria = ? ORDER BY numero_piso ASC, id ASC"); $st_dp->execute([$id_duplicar]);
+        $pisos_db = $sem_ids($st_dp->fetchAll(PDO::FETCH_ASSOC));
+        $st_da = $pdo->prepare("SELECT * FROM vistorias_instalacao_alteracoes WHERE id_vistoria = ? ORDER BY id ASC"); $st_da->execute([$id_duplicar]);
+        $alteracoes_db = $sem_ids($st_da->fetchAll(PDO::FETCH_ASSOC));
+        $st_do = $pdo->prepare("SELECT * FROM vistorias_instalacao_observacoes WHERE id_vistoria = ? ORDER BY id ASC"); $st_do->execute([$id_duplicar]);
+        $observacoes_db = $sem_ids($st_do->fetchAll(PDO::FETCH_ASSOC));
+        $ref_orig = $orig['referencia'] ?? '';
+        unset($orig['id'], $orig['referencia'], $orig['fotos']);
+        $orig['data_vistoria'] = date('Y-m-d');
+        $vistoria_db = $orig;
+        $titulo_pagina = "Nova Vistoria de Instalação (cópia do Nº $ref_orig)";
+        $erro_msg = sprintf('Cópia do Nº %s: reveja os dados (cliente, obra, data…) e grave para criar o novo registo.', $ref_orig); $msg_style = "alert-ok";
+    }
+}
 if (isset($_GET['editado']) && $erro_msg === '') { $erro_msg = "Vistoria guardada com sucesso."; $msg_style = "alert-ok"; }
 $avisos_fotos_ver = $_SESSION['avisos_fotos_vistoria'] ?? [];
 unset($_SESSION['avisos_fotos_vistoria']);

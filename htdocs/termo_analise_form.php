@@ -118,6 +118,20 @@ if ($modo_editar) {
     $fotos = json_decode((string)($dados['fotos'] ?? ''), true) ?: [];
 }
 
+// DUPLICAR: registo novo já preenchido com os dados de outro (só fica gravado ao carregar em Gravar; as fotos não são copiadas)
+$id_duplicar = filter_input(INPUT_GET, 'duplicar', FILTER_VALIDATE_INT);
+$aviso_duplicar = '';
+if (!$modo_editar && $id_duplicar && !isset($_GET['ajax_save'])) {
+    $st_d = $pdo->prepare("SELECT * FROM termos_analise WHERE id = ?"); $st_d->execute([$id_duplicar]);
+    if ($orig = $st_d->fetch(PDO::FETCH_ASSOC)) {
+        $equipamentos = json_decode($orig['equipamentos_json'] ?? '', true) ?: [];
+        $aviso_duplicar = "Cópia do Nº " . ($orig['referencia_termo'] ?? '') . ": reveja os dados (cliente, obra, data…) e grave para criar o novo relatório.";
+        unset($orig['id']);
+        $orig['referencia_termo'] = $referencia_termo_gerada; $orig['data_vistoria'] = date('Y-m-d'); $orig['fotos'] = '[]';
+        $dados = $orig;
+    }
+}
+
 // --- PROCESSAMENTO AJAX PARA GRAVAÇÃO ---
 if (isset($_GET['ajax_save'])) {
     header('Content-Type: application/json');

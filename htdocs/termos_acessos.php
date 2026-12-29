@@ -274,6 +274,7 @@ try {
                                 <a href="termos_acessos_pdf.php?id=<?= (int)$r['id'] ?>&tipo=cliente" target="_blank" class="btn-acao btn-imprimir" title="Imprimir para o cliente (sem passwords)"><i class="fa-solid fa-print"></i></a>
                                 <a href="termos_acessos_pdf.php?id=<?= (int)$r['id'] ?>&tipo=interno" target="_blank" class="btn-acao btn-interno" title="Imprimir interno (com passwords)"><i class="fa-solid fa-key"></i></a>
                                 <a href="termos_acessos_form.php?id=<?= (int)$r['id'] ?>" class="btn-acao" title="Editar"><i class="fa-solid fa-pen-to-square"></i></a>
+                                <a href="termos_acessos_form.php?duplicar=<?= (int)$r['id'] ?>" class="btn-acao" title="Duplicar (cria um registo novo com estes dados)" style="color:#27ae60;"><i class="fa-solid fa-copy"></i></a>
                                 <?php if ($is_admin): ?>
                                     <button type="button" class="btn-acao btn-del" title="Eliminar" onclick="abrirModalApagar(<?= (int)$r['id'] ?>, '<?= htmlspecialchars(addslashes($r['referencia'] ?: ('#' . $r['id'])), ENT_QUOTES) ?>')"><i class="fa-solid fa-trash-can"></i></button>
                                 <?php endif; ?>

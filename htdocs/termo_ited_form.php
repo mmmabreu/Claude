@@ -114,6 +114,16 @@ try {
     $obras = $pdo->query("SELECT o.id, o.nome, o.referencia_obra, o.morada, c.nome AS cliente_nome
                           FROM obras o LEFT JOIN clientes c ON c.id = o.id_cliente ORDER BY o.id DESC")->fetchAll(PDO::FETCH_ASSOC);
 } catch (Exception $e) {}
+// DUPLICAR: registo novo já preenchido com os dados de outro (só fica gravado ao carregar em Gravar; as fotos não são copiadas)
+$id_duplicar = filter_input(INPUT_GET, 'duplicar', FILTER_VALIDATE_INT);
+$pontos_dup = null;
+if (!$id && $id_duplicar && $_SERVER['REQUEST_METHOD'] !== 'POST' && ($orig = itedTermo($pdo, $id_duplicar))) {
+    $pontos_dup = itedPontos($pdo, $id_duplicar);
+    unset($orig['id']);
+    $orig['data_emissao'] = date('Y-m-d'); $orig['data_ensaios'] = date('Y-m-d'); $orig['estado'] = 'Rascunho';
+    $termo = $orig;
+    $mensagem = "Cópia do termo ITED: reveja os dados (obra, edifício, data…) e grave para criar o novo termo."; $tipo_mensagem = 'sucesso';
+}
 $t = $termo ?: [
     'id_obra' => filter_input(INPUT_GET, 'id_obra', FILTER_VALIDATE_INT) ?: '', 'data_emissao' => date('Y-m-d'), 'estado' => 'Rascunho',
     'tipo_edificio' => 'Residencial', 'edificio' => '', 'morada' => '', 'localidade' => '', 'n_fogos' => '',
@@ -125,6 +135,7 @@ $t = $termo ?: [
 // Equipamento de ensaio: sempre pré-preenchido com o certificador da empresa (nos termos antigos, se estiver vazio)
 foreach ($ITED_EQUIPAMENTO as $k => $v) if (trim((string)($t[$k] ?? '')) === '') $t[$k] = $v;
 $pontos = ($id && empty($_POST)) ? itedPontos($pdo, $id) : (isset($limpos) ? array_map(fn($p) => array_combine(['identificacao', 'localizacao', 'painel_porta', 'categoria', 'configuracao', 'comprimento', 'mapa', 'margem_next', 'return_loss', 'insertion_loss', 'atraso_ns', 'resultado', 'observacoes'], $p), $limpos) : []);
+if ($pontos_dup !== null) $pontos = $pontos_dup;   // duplicar: os pontos do termo copiado
 $cabos = itedCabosTabela($pdo);
 $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 $JSON = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP;

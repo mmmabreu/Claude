@@ -142,6 +142,22 @@ if (isset($_GET['editado']) && empty($erro_msg)) {
 }
 
 // --- PROCESSAR GRAVAÇÃO (POST) ---
+// DUPLICAR: registo novo já preenchido com os dados de outro (só fica gravado ao carregar em Gravar; as fotos não são copiadas)
+$id_duplicar = filter_input(INPUT_GET, 'duplicar', FILTER_VALIDATE_INT);
+if (!$modo_editar && $id_duplicar && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    $st_d = $pdo->prepare("SELECT * FROM termos_eletrico WHERE id = ?"); $st_d->execute([$id_duplicar]);
+    if ($orig = $st_d->fetch(PDO::FETCH_ASSOC)) {
+        $st_di = $pdo->prepare("SELECT * FROM termos_eletrico_instalacoes WHERE id_termo = ? ORDER BY id ASC"); $st_di->execute([$id_duplicar]);
+        $instalacoes_db = array_map(function ($r) { unset($r['id'], $r['id_termo']); return $r; }, $st_di->fetchAll(PDO::FETCH_ASSOC));
+        $ref_orig = $orig['referencia_termo'] ?? '';
+        unset($orig['id'], $orig['referencia_termo']);
+        $orig['data_emissao'] = date('Y-m-d');
+        $termo_db = $orig;
+        $titulo_pagina = "Novo Registo Elétrico (cópia do Nº $ref_orig)";
+        $erro_msg = sprintf('Cópia do Nº %s: reveja os dados (cliente, obra, data…) e grave para criar o novo registo.', $ref_orig); $msg_style = "alert-sucesso";
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     try {
         // REGRA DE OURO 7: token CSRF
