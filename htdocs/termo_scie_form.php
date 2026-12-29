@@ -22,6 +22,8 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 require_once 'functions.php';
+require_once 'instalacao_comum.php';   // instalações: número, morada / código postal / concelho
+instalacaoColunas($pdo);
 
 // Ligação dos equipamentos aos artigos da tabela de preços (e colunas dos certificados na biblioteca)
 try {
@@ -113,6 +115,11 @@ if ($modo_editar) {
         'estado' => 'Rascunho'
     ];
 }
+
+// SADI, Iluminação de Emergência e Sinalização: a «obra» chama-se «Instalação» (e é marcada assim em Obras)
+$TIPOS_INSTALACAO = ['sadi', 'iluminacao_emergencia', 'sinalizacao'];
+$e_instalacao = in_array($tipo_documento_get, $TIPOS_INSTALACAO, true);
+$T_OBRA = $e_instalacao ? 'Instalação' : 'Obra';
 
 // --- UTILITÁRIOS DE NIF ---
 function validarNIF($nif) {
@@ -209,18 +216,20 @@ if (isset($_GET['ajax_save'])) {
 
         $id_obra = $_POST['id_obra'] ?? '';
         
+        // Morada da obra/instalação: morada, código postal (0000-000) e concelho
+        $mi = instalacaoMoradaPost('inst_');
+        $tipo_doc_post = $modo_editar ? $tipo_documento_get : ($_POST['tipo_documento_real'] ?? '');
         if ($id_obra === 'nova' || $_POST['id_cliente'] === 'novo') {
-            $nova_ref_obra = trim($_POST['nova_obra_ref']);
-            
-            // Criar a Obra
-            $sql_obra = "INSERT INTO obras (id_cliente, nome, referencia_obra, morada, data_inicio, estado) VALUES (?, ?, ?, ?, ?, 'Em Curso')";
-            $stmt_obra = $pdo->prepare($sql_obra);
-            $stmt_obra->execute([ $id_cliente, $_POST['nova_obra_nome'], $nova_ref_obra, $_POST['nova_obra_morada'] ?: null, date('Y-m-d') ]);
+            if (trim($_POST['nova_obra_nome'] ?? '') === '') throw new Exception("Indique o nome da nova " . mb_strtolower($T_OBRA, 'UTF-8') . ".");
+            // REGRA DE OURO 6: o número só é reservado agora (sem duplicados se houver dois termos abertos)
+            $nova_ref_obra = instalacaoNumeroProjeto($pdo);
+            $tipo_obra = in_array($tipo_doc_post, $TIPOS_INSTALACAO, true) ? 'Instalação' : null;
+            $sql_obra = "INSERT INTO obras (id_cliente, nome, referencia_obra, morada, codigo_postal, concelho, data_inicio, estado, tipo) VALUES (?, ?, ?, ?, ?, ?, ?, 'Em Curso', ?)";
+            $pdo->prepare($sql_obra)->execute([ $id_cliente, $_POST['nova_obra_nome'], $nova_ref_obra, $mi['morada'] ?: null, $mi['cp'] ?: null, $mi['concelho'] ?: null, date('Y-m-d'), $tipo_obra ]);
             $id_obra = $pdo->lastInsertId();
-            
-            // Atualizar o 'ultimo_numero_projeto' na tabela de configurações
-            $stmt_upd_ref = $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?");
-            $stmt_upd_ref->execute([$nova_ref_obra, $nova_ref_obra]);
+        } else {
+            // Obra/instalação existente: a morada passa a ser a indicada (com cópia da anterior em obras_arquivo)
+            if ((int)$id_obra > 0) instalacaoAtualizarMorada($pdo, (int)$id_obra, $mi);
         }
 
         // Recolher dados do cliente atualizados
@@ -282,8 +291,11 @@ if (isset($_GET['ajax_save'])) {
     exit;
 }
 
-$clientes = $pdo->query("SELECT id, nome, nif, telefone FROM clientes ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
-$obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada FROM obras ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+$clientes = $pdo->query("SELECT id, nome, nif, telefone, morada, codigo_postal, cidade FROM clientes ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+$obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada, codigo_postal, concelho FROM obras ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+// Morada atual (da obra/instalação do termo)
+$m_atual = ['morada' => '', 'codigo_postal' => '', 'concelho' => ''];
+foreach ($obras as $ob) if ((string)$ob['id'] === (string)($termo_data['id_obra'] ?? '')) { $m_atual = $ob; break; }
 ?>
 <!DOCTYPE html>
 <html lang="pt-PT">
@@ -435,7 +447,7 @@ $obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada FROM obra
             <input type="hidden" name="obs_json" id="obs_json">
 
             <div class="card">
-                <h2><i class="fa-solid fa-user-tie"></i> 1. Cliente e Obra</h2>
+                <h2><i class="fa-solid fa-user-tie"></i> 1. Cliente e <?= $T_OBRA ?></h2>
                 
                 <div class="form-grid">
                     <div class="form-group" style="grid-column: span 2;">
@@ -444,12 +456,12 @@ $obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada FROM obra
                             <option value="">-- Selecione o Cliente --</option>
                             <option value="novo" style="font-weight:bold; color:#f39c12;">+ CRIAR NOVO CLIENTE</option>
                             <?php foreach($clientes as $c): ?>
-                                <option value="<?= $c['id'] ?>" <?= (isset($dados_json['id_cliente']) && $dados_json['id_cliente'] == $c['id']) ? 'selected' : '' ?>><?= htmlspecialchars($c['nome']) ?></option>
+                                <option value="<?= $c['id'] ?>" data-morada="<?= htmlspecialchars($c['morada'] ?? '') ?>" data-cp="<?= htmlspecialchars($c['codigo_postal'] ?? '') ?>" data-cidade="<?= htmlspecialchars($c['cidade'] ?? '') ?>" <?= (isset($dados_json['id_cliente']) && $dados_json['id_cliente'] == $c['id']) ? 'selected' : '' ?>><?= htmlspecialchars($c['nome']) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
                     <div class="form-group" style="grid-column: span 2;">
-                        <label>Obra *</label>
+                        <label><?= $T_OBRA ?> *</label>
                         <select name="id_obra" id="sel_obra" onchange="aoSelecionarObra()" required>
                             <option value="">-- Escolha primeiro o Cliente --</option>
                         </select>
@@ -470,12 +482,15 @@ $obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada FROM obra
                 </div>
 
                 <div id="box_nova_obra" class="box-fast">
-                    <h4><i class="fa-solid fa-building-circle-check"></i> Dados da Nova Obra</h4>
+                    <h4><i class="fa-solid fa-building-circle-check"></i> Dados da Nova <?= $T_OBRA ?></h4>
                     <div class="form-grid">
-                        <div class="form-group" style="grid-column: span 2;"><label>Nome da Obra *</label><input type="text" name="nova_obra_nome" id="nova_obra_nome"></div>
-                        <div class="form-group"><label>Referência (Configuração Central)</label><input type="text" name="nova_obra_ref" value="<?= htmlspecialchars($referencia_gerada) ?>" readonly title="Apenas leitura" style="background:#f8f9fa;"></div>
-                        <div class="form-group" style="grid-column: span 3;"><label>Morada Física da Obra</label><input type="text" name="nova_obra_morada"></div>
+                        <div class="form-group" style="grid-column: span 2;"><label>Nome da <?= $T_OBRA ?> *</label><input type="text" name="nova_obra_nome" id="nova_obra_nome"></div>
+                        <div class="form-group"><label>Referência (prevista)</label><input type="text" name="nova_obra_ref" value="<?= htmlspecialchars($referencia_gerada) ?>" readonly title="O número fica reservado ao gravar" style="background:#f8f9fa;"></div>
                     </div>
+                </div>
+
+                <div id="box_morada_inst" style="margin-top:15px;<?= empty($termo_data['id_obra']) ? ' display:none;' : '' ?>">
+                    <?= instalacaoMoradaHtml($m_atual['morada'] ?? '', $m_atual['codigo_postal'] ?? '', $m_atual['concelho'] ?? '', 'inst_') ?>
                 </div>
                 
                 <div class="form-grid" style="margin-top:20px;">
@@ -776,7 +791,7 @@ $obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada FROM obra
             document.getElementById('box_novo_cliente').style.display = (id === 'novo') ? 'block' : 'none'; 
             
             if (id === 'novo') { 
-                selectObra.innerHTML = '<option value="nova">+ CRIAR NOVA OBRA AUTOMATICAMENTE</option>'; 
+                selectObra.innerHTML = '<option value="nova">+ CRIAR NOVA <?= mb_strtoupper($T_OBRA, 'UTF-8') ?> AUTOMATICAMENTE</option>'; 
             } else if (id) { 
                 selectObra.innerHTML = '<option value="">-- Selecione --</option>'; 
                 obrasData.filter(o => o.id_cliente == id).forEach(o => {
@@ -784,16 +799,27 @@ $obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada FROM obra
                     if(o.id == saved_id_obra) opt.selected = true;
                     selectObra.add(opt);
                 }); 
-                selectObra.add(new Option('+ CRIAR NOVA OBRA', 'nova')); 
+                selectObra.add(new Option('+ CRIAR NOVA <?= mb_strtoupper($T_OBRA, 'UTF-8') ?>', 'nova')); 
             } else { 
                 selectObra.innerHTML = '<option value="">-- Escolha o Cliente --</option>'; 
             } 
             aoSelecionarObra(); 
         }
 
+        let moradaInicialFeita = (saved_id_obra === "");   // só se salta o 1.º preenchimento se o termo já tem obra
         function aoSelecionarObra() { 
             const id = document.getElementById('sel_obra').value; 
             document.getElementById('box_nova_obra').style.display = (id === 'nova') ? 'block' : 'none'; 
+            document.getElementById('box_morada_inst').style.display = id ? '' : 'none';
+            if (!moradaInicialFeita) { moradaInicialFeita = true; return; }   // ao abrir fica a morada gravada
+            const o = obrasData.find(x => String(x.id) === id);
+            if (o) instalacaoPreencher('inst_', o.morada, o.codigo_postal, o.concelho);
+            else if (id === 'nova') {
+                // Nova: propõe a morada do cliente
+                const op = document.getElementById('sel_cli').selectedOptions[0];
+                instalacaoPreencher('inst_', (op && op.dataset.morada) || '', (op && op.dataset.cp) || '', '');
+                if (op) instalacaoEscolherConcelho('inst_', op.dataset.cidade || '');
+            }
         }
 
         // --- LÓGICA DA TABELA DE EQUIPAMENTOS ---
@@ -969,10 +995,12 @@ $obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada FROM obra
             }
 
             const id_obra = document.getElementById('sel_obra').value;
-            if(id_obra === '') { alert("Tem de selecionar uma Obra."); return; }
+            if(id_obra === '') { alert("Tem de selecionar uma <?= $T_OBRA ?>."); return; }
             if(id_obra === 'nova') {
-                if(document.getElementById('nova_obra_nome').value.trim() === '') { alert("Tem de indicar o Nome da Nova Obra."); return; }
+                if(document.getElementById('nova_obra_nome').value.trim() === '') { alert("Tem de indicar o Nome da Nova <?= $T_OBRA ?>."); return; }
             }
+            const cpInst = document.getElementById('inst_cp').value.trim();
+            if (cpInst !== '' && !/^\d{4}-\d{3}$/.test(cpInst)) { alert("O código postal tem de ter o formato 0000-000."); document.getElementById('inst_cp').focus(); return; }
 
             const rows = [];
             const snSet = new Set();
@@ -1077,5 +1105,6 @@ $obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada FROM obra
 
         window.onload = init;
     </script>
+    <?= instalacaoMoradaJs() ?>
 </body>
 </html>

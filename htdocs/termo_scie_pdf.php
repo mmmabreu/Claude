@@ -19,7 +19,9 @@ $id_termo = (int)$_GET['id'];
 $doc_solicitado = $_GET['doc'] ?? 'termo';
 
 // --- LER DADOS DO TERMO PRINCIPAL ---
-$sql = "SELECT t.*, o.nome as nome_obra, o.referencia_obra as obra_ref, o.morada as obra_morada 
+require_once 'instalacao_comum.php';
+instalacaoColunas($pdo);
+$sql = "SELECT t.*, o.nome as nome_obra, o.referencia_obra as obra_ref, o.morada as obra_morada, o.codigo_postal as obra_cp, o.concelho as obra_concelho
         FROM termos_scie t 
         LEFT JOIN obras o ON t.id_obra = o.id 
         WHERE t.id = ?";
@@ -100,8 +102,17 @@ if ($doc_solicitado === 'termo') {
     }
 }
 
+// SADI, Iluminação de Emergência e Sinalização: «Instalação» em vez de «Obra»
+$T_OBRA_PDF = in_array($termo['tipo_documento'] ?? '', ['sadi', 'iluminacao_emergencia', 'sinalizacao'], true) ? 'Instalação' : 'Obra';
 $local_obra = 'Braga'; 
-if (!empty($termo['obra_morada'])) {
+if (!empty($termo['obra_concelho'])) {
+    // Morada em 3 campos: o local é o concelho; a morada completa leva o código postal e o concelho
+    $local_obra = preg_replace('/\s*\((Açores|Madeira|Faro)\)$/u', '', $termo['obra_concelho']);
+    $termo['obra_morada'] = instalacaoMoradaLinha($termo['obra_morada'] ?? '', $termo['obra_cp'] ?? '', $termo['obra_concelho']);
+} elseif (!empty($termo['obra_cp'])) {
+    $termo['obra_morada'] = instalacaoMoradaLinha($termo['obra_morada'] ?? '', $termo['obra_cp'], '');
+}
+if (empty($termo['obra_concelho']) && !empty($termo['obra_morada'])) {
     $partes = explode(',', $termo['obra_morada']);
     foreach (array_reverse($partes) as $p) {
         $p_limpa = trim(preg_replace('/^[0-9\-\sNnºº.]+/i', '', $p));
@@ -300,7 +311,7 @@ if ($doc_solicitado === 'termo') {
     $pdf->Cell(65, 7, pt($cliente['cliente_nif'] ?? 'N/A'), 1, 0, 'L');
     
     $pdf->SetFont('Arial', 'B', 9);
-    $pdf->Cell(20, 7, pt('Obra:'), 1, 0, 'L', true);
+    $pdf->Cell(20, 7, pt($T_OBRA_PDF . ':'), 1, 0, 'L', true);
     $pdf->SetFont('Arial', '', 9);
     $pdf->Cell(80, 7, pt(truncate($termo['nome_obra'] ?? 'N/A', 45)), 1, 1, 'L');
     
@@ -373,7 +384,7 @@ else {
     
     $pdf->SetXY($x_direito + 2, $y_inicio + 2);
     $pdf->SetFont('Arial', 'B', 8);
-    $pdf->Cell(15, 5, pt('OBRA:'), 0, 0, 'L');
+    $pdf->Cell(15, 5, pt(mb_strtoupper($T_OBRA_PDF, 'UTF-8') . ':'), 0, 0, 'L');
     $pdf->SetFont('Arial', '', 8);
     $pdf->Cell(75, 5, pt(truncate($termo['nome_obra'] ?? 'N/A', 45)), 0, 1, 'L');
     

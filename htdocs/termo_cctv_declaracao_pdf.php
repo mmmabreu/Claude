@@ -9,6 +9,7 @@ error_reporting(E_ALL);
 ob_start();
 session_start();
 require_once 'db.php';
+require_once 'instalacao_comum.php';
 
 if (!isset($_SESSION['user_id'])) {
     ob_end_clean();
@@ -45,6 +46,8 @@ try {
     ");
     $stmt->execute([$id]);
     $termo = $stmt->fetch(PDO::FETCH_ASSOC);
+    // Morada da instalação completa: morada, código postal e concelho
+    if (is_array($termo) && (!empty($termo['cp_obra']) || !empty($termo['concelho_obra']))) $termo['morada_obra'] = instalacaoMoradaLinha($termo['morada_obra'] ?? '', $termo['cp_obra'] ?? '', $termo['concelho_obra'] ?? '');
 
     if (!$termo) { ob_end_clean(); die("Termo de CCTV não encontrado na base de dados."); }
 

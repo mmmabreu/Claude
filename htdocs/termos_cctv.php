@@ -266,7 +266,7 @@ usort($dominios_a_cobrar, fn($a, $b) => $a['dom_dias'] <=> $b['dom_dias']);
                         <tr>
                             <th width="120">ID / Referência</th>
                             <th width="100">Data Registo</th>
-                            <th>Obra / Localização</th>
+                            <th>Instalação</th>
                             <th>Cliente</th>
                             <th>Gravador</th>
                             <th width="80" class="text-center">Câmaras</th>
@@ -281,7 +281,7 @@ usort($dominios_a_cobrar, fn($a, $b) => $a['dom_dias'] <=> $b['dom_dias']);
                             <tr>
                                 <td data-label="Referência"><span class="id-badge"><?= htmlspecialchars($inst['referencia_termo'] ?: 'N/D') ?></span></td>
                                 <td data-label="Data"><i class="fa-regular fa-calendar" style="color:#bdc3c7;"></i> <?= date('d/m/Y', strtotime($inst['data_emissao'])) ?></td>
-                                <td data-label="Obra"><strong style="color:#2c3e50;"><?= htmlspecialchars($inst['nome_obra'] ?? 'N/D') ?></strong>
+                                <td data-label="Instalação"><strong style="color:#2c3e50;"><?= htmlspecialchars($inst['nome_obra'] ?? 'N/D') ?></strong>
                                     <?php if ($inst['dom_prox']): ?><br><span class="dom-badge <?= $inst['dom_dias'] <= 30 ? 'breve' : '' ?>" title="Manutenção anual do domínio"><i class="fa-solid fa-globe"></i> Domínio <?= number_format((float)$inst['dominio_valor'], 2, ',', ' ') ?> €/ano · <?= date('d/m/Y', strtotime($inst['dom_prox'])) ?></span><?php endif; ?></td>
                                 <td data-label="Cliente" style="color:#576574;"><?= htmlspecialchars($inst['nome_cliente'] ?? 'N/D') ?></td>
                                 <td data-label="Gravador"><?= htmlspecialchars(trim(($inst['marca_gravador'] ?? '') . ' ' . ($inst['modelo_gravador'] ?? '')) ?: '-') ?></td>

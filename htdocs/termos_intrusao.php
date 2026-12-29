@@ -195,7 +195,7 @@ $instalacoes = $stmt->fetchAll(PDO::FETCH_ASSOC);
                         <tr>
                             <th width="120">ID / Referência</th>
                             <th width="100">Data Registo</th>
-                            <th>Obra / Localização</th>
+                            <th>Instalação</th>
                             <th>Cliente</th>
                             <th>Marca Central</th>
                             <th width="320" class="text-center">Ações</th>

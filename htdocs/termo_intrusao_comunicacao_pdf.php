@@ -7,6 +7,7 @@
 ob_start();
 session_start();
 require_once 'db.php';
+require_once 'instalacao_comum.php';
 require_once('fpdf/fpdf.php');
 
 if (!isset($_SESSION['user_id'])) {
@@ -136,6 +137,9 @@ function otimizarImagem($ficheiro) {
 $stmt = $pdo->prepare("SELECT * FROM termos_intrusao WHERE id = ?");
 $stmt->execute([$id_termo]);
 $termo = $stmt->fetch(PDO::FETCH_ASSOC);
+// Morada da instalação completa: morada, código postal e concelho
+if (is_array($termo)) $termo['morada_obra_rua'] = $termo['morada_obra'] ?? '';
+if (is_array($termo) && (!empty($termo['cp_obra']) || !empty($termo['concelho_obra']))) $termo['morada_obra'] = instalacaoMoradaLinha($termo['morada_obra'] ?? '', $termo['cp_obra'] ?? '', $termo['concelho_obra'] ?? '');
 if (!$termo) {
     ob_end_clean();
     die("Instalação não encontrada.");
@@ -184,6 +188,12 @@ if ($c_cp4 === '' && preg_match('/\d{4}\s*-\s*\d{3}/', $c_morada)) {
 // --- Local objeto de proteção ---
 $local_obra = trim((string)($termo['nome_obra'] ?? ''));
 list($o_morada, $o_local, $o_cp) = separarMoradaObra($termo['morada_obra'] ?? '', $cli);
+// Morada gravada nos 3 campos (morada / código postal / concelho): usa-os diretamente
+if (!empty($termo['cp_obra']) || !empty($termo['concelho_obra'])) {
+    $o_morada = trim((string)($termo['morada_obra_rua'] ?? $o_morada));
+    $o_local = preg_replace('/\s*\((Açores|Madeira|Faro)\)$/u', '', trim((string)($termo['concelho_obra'] ?? ''))) ?: $o_local;
+    $o_cp = !empty($termo['cp_obra']) ? explode('-', $termo['cp_obra']) + ['', ''] : $o_cp;
+}
 
 // --- Características do alarme (central) ---
 $a_marca  = trim((string)($termo['marca_central'] ?? ''));

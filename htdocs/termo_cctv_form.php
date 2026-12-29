@@ -2,6 +2,7 @@
 session_start();
 require_once 'db.php';
 require_once 'functions.php';
+require_once 'instalacao_comum.php';   // instalações: morada / código postal / concelho
 
 if (!isset($_SESSION['user_id'])) { header("Location: index.php"); exit; }
 
@@ -48,7 +49,7 @@ $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 $modo_editar = !empty($id);
 
 // Modificado para selecionar morada e cidade
-$clientes = $pdo->query("SELECT id, nome, morada, cidade FROM clientes WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+$clientes = $pdo->query("SELECT id, nome, morada, codigo_postal, cidade FROM clientes WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
 
 $camaras_view = [];
 
@@ -63,17 +64,7 @@ if (!function_exists('gerar_csrf_token')) {
     function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
     function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
 }
-// REGRA DE OURO 6: numerador global — o número só é reservado no momento de gravar (dois registos abertos
-// ao mesmo tempo nunca ficam com o mesmo número, e o contador nunca anda para trás)
-function cctvNumeroProjeto($pdo) {
-    $ano = date('y');
-    $ultima = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto' FOR UPDATE")->fetchColumn();
-    $n = ($ultima && substr($ultima, 0, 2) === $ano) ? (int)$ultima + 1 : (int)($ano . '0100');
-    if ($n < (int)($ano . '0100')) $n = (int)($ano . '0100');
-    $n = (string)$n;
-    $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?")->execute([$n, $n]);
-    return $n;
-}
+// REGRA DE OURO 6: numerador global — instalacaoNumeroProjeto() (instalacao_comum.php), reservado só ao gravar
 // NUNCA PERDER DADOS: cópia da ficha antes de a alterar
 function cctvArquivar($pdo, $id) {
     $pdo->exec("CREATE TABLE IF NOT EXISTS termos_cctv_arquivo (
@@ -97,9 +88,11 @@ function cctvProximaRenovacao($inicio) {
 // FAILSAFE: a ficha CCTV fica ligada a uma instalação (registo da tabela obras, com tipo 'Instalação')
 try {
     $pdo->exec("ALTER TABLE termos_cctv ADD COLUMN IF NOT EXISTS id_obra INT NULL");
-    $pdo->exec("ALTER TABLE obras ADD COLUMN IF NOT EXISTS tipo VARCHAR(20) NULL");
+    $pdo->exec("ALTER TABLE termos_cctv ADD COLUMN IF NOT EXISTS cp_obra VARCHAR(8) NULL");
+    $pdo->exec("ALTER TABLE termos_cctv ADD COLUMN IF NOT EXISTS concelho_obra VARCHAR(80) NULL");
 } catch(Exception $e) { error_log('termo_cctv_form.php (instalação): ' . $e->getMessage()); }
-$obras_todas = $pdo->query("SELECT id, id_cliente, nome, morada, referencia_obra FROM obras ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+instalacaoColunas($pdo);
+$obras_todas = instalacaoLista($pdo);
 
 // 1. CARREGAR DADOS
 if (isset($_GET['editado'])) { $mensagem = "Ficha CCTV guardada com sucesso."; $tipo_mensagem = "sucesso"; }
@@ -160,40 +153,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $id_cliente_final = $pdo->lastInsertId();
         }
 
+        // MORADA DA INSTALAÇÃO: morada, código postal (0000-000) e concelho
+        $mi = instalacaoMoradaPost('inst_');
+        $_POST['morada_obra'] = $mi['morada'];
+
         // INSTALAÇÃO (fica em Obras): escolher uma do cliente ou criar uma nova com o número partilhado
         $ref_atual = '';
         if ($modo_editar) {
             $st_r = $pdo->prepare("SELECT referencia_termo FROM termos_cctv WHERE id = ?"); $st_r->execute([$id]);
             $ref_atual = trim((string)$st_r->fetchColumn());
         }
-        $id_obra_post = (string)($_POST['id_obra'] ?? '');
-        if ($id_obra_post === 'nova' || $_POST['id_cliente'] === 'novo') {
-            $nome_inst = trim($_POST['nome_obra'] ?? '');
-            if ($nome_inst === '') throw new Exception("Indique o nome da nova instalação.");
-            // Ficha nova: número novo. Ficha antiga ainda sem instalação: a instalação fica com o número da ficha.
-            $referencia_final = $ref_atual !== '' ? $ref_atual : cctvNumeroProjeto($pdo);
-            $pdo->prepare("INSERT INTO obras (id_cliente, nome, referencia_obra, morada, data_inicio, estado, tipo) VALUES (?, ?, ?, ?, ?, 'Em Curso', 'Instalação')")
-                ->execute([$id_cliente_final, $nome_inst, $referencia_final, trim($_POST['morada_obra'] ?? '') ?: null, $_POST['data_emissao'] ?: date('Y-m-d')]);
-            $id_obra_final = (int)$pdo->lastInsertId();
-            if (function_exists('registrarLog')) registrarLog($pdo, "Criou a Instalação Nº $referencia_final via Ficha CCTV", "Obras");
-        } else {
-            $id_obra_final = filter_var($id_obra_post, FILTER_VALIDATE_INT);
-            if (!$id_obra_final) throw new Exception("Escolha a instalação (ou crie uma nova).");
-            $st_o = $pdo->prepare("SELECT nome, morada, referencia_obra, id_cliente FROM obras WHERE id = ?"); $st_o->execute([$id_obra_final]);
-            $obra_sel = $st_o->fetch(PDO::FETCH_ASSOC);
-            if (!$obra_sel || (int)$obra_sel['id_cliente'] !== (int)$id_cliente_final) throw new Exception("A instalação escolhida não pertence a este cliente.");
-            $nome_inst = $obra_sel['nome'];
-            $referencia_final = trim((string)$obra_sel['referencia_obra']);
-            if ($ref_atual !== '') {
-                // Ficha já gravada: mantém o seu número (os documentos já emitidos têm-no)
-                if ($referencia_final === '') $pdo->prepare("UPDATE obras SET referencia_obra = ? WHERE id = ?")->execute([$ref_atual, $id_obra_final]);
-                $referencia_final = $ref_atual;
-            } elseif ($referencia_final === '') {
-                $referencia_final = cctvNumeroProjeto($pdo);
-                $pdo->prepare("UPDATE obras SET referencia_obra = ? WHERE id = ?")->execute([$referencia_final, $id_obra_final]);
-            }
-            if (trim($_POST['morada_obra'] ?? '') === '' && !empty($obra_sel['morada'])) $_POST['morada_obra'] = $obra_sel['morada'];
-        }
+        [$id_obra_final, $referencia_final, $nome_inst] = instalacaoResolver($pdo, $ref_atual, $id_cliente_final, $mi, $_POST['data_emissao'] ?? '', 'Ficha CCTV');
         $_POST['nome_obra'] = $nome_inst;
 
         // Processar matriz de câmaras
@@ -258,8 +228,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             $id_final = $pdo->lastInsertId();
         }
-        $pdo->prepare("UPDATE termos_cctv SET dominio_cobrar = ?, dominio_valor = ?, dominio_inicio = ?, id_obra = ?, referencia_termo = ? WHERE id = ?")
-            ->execute([$dominio_cobrar, $dominio_valor, $dominio_inicio, $id_obra_final, $referencia_final, $id_final]);
+        $pdo->prepare("UPDATE termos_cctv SET dominio_cobrar = ?, dominio_valor = ?, dominio_inicio = ?, id_obra = ?, referencia_termo = ?, cp_obra = ?, concelho_obra = ? WHERE id = ?")
+            ->execute([$dominio_cobrar, $dominio_valor, $dominio_inicio, $id_obra_final, $referencia_final, $mi['cp'] ?: null, $mi['concelho'] ?: null, $id_final]);
 
         $pdo->commit();
         // Depois de gravar: voltar à lista ou continuar na ficha
@@ -418,7 +388,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             <option value="">-- Selecione --</option>
                             <option value="novo" style="font-weight:bold; color:#f39c12;">+ Criar Novo Cliente</option>
                             <?php foreach($clientes as $c): ?>
-                                <option value="<?= $c['id'] ?>" data-morada="<?= htmlspecialchars($c['morada'] ?? '') ?>" data-cidade="<?= htmlspecialchars($c['cidade'] ?? '') ?>" <?= (($doc['id_cliente'] ?? '') == $c['id']) ? 'selected' : '' ?>><?= htmlspecialchars($c['nome']) ?></option>
+                                <option value="<?= $c['id'] ?>" data-morada="<?= htmlspecialchars($c['morada'] ?? '') ?>" data-cidade="<?= htmlspecialchars($c['cidade'] ?? '') ?>" data-cp="<?= htmlspecialchars($c['codigo_postal'] ?? '') ?>" <?= (($doc['id_cliente'] ?? '') == $c['id']) ? 'selected' : '' ?>><?= htmlspecialchars($c['nome']) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -427,19 +397,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $val_id_obra = (string)($doc['id_obra'] ?? '');
                         if ($val_id_obra === '' && $modo_editar) $val_id_obra = 'nova';
                     ?>
-                    <div class="form-group">
-                        <label>Instalação *</label>
-                        <select name="id_obra" id="sel_obra" required onchange="aoMudarInstalacao()"></select>
-                        <small style="color:#95a5a6; font-size:11px; margin-top:3px;">Fica também em Obras, com o mesmo número.</small>
-                    </div>
-                    <div class="form-group" id="box_nova_inst"><label>Nome da nova instalação *</label><input type="text" name="nome_obra" id="nome_inst" value="<?= htmlspecialchars($doc['nome_obra'] ?? '') ?>" placeholder="Ex.: Moradia Silva - CCTV"></div>
+                    <?= instalacaoSeletorHtml($doc['nome_obra'] ?? '') ?>
                     
                     <div class="form-group full">
-                        <label>Morada da Instalação</label>
-                        <div class="input-btn-group">
-                            <input type="text" name="morada_obra" value="<?= htmlspecialchars($doc['morada_obra'] ?? '') ?>">
-                            <button type="button" class="btn-add" onclick="obterLocalizacaoGPS()" title="Obter localização atual via GPS" style="background:#2980b9;"><i class="fa-solid fa-location-crosshairs"></i></button>
-                        </div>
+                        <?= instalacaoMoradaHtml($doc['inst_morada'] ?? $doc['morada_obra'] ?? '', $doc['inst_cp'] ?? $doc['cp_obra'] ?? '', $doc['inst_concelho'] ?? $doc['concelho_obra'] ?? '', 'inst_') ?>
                     </div>
 
                     <div id="form_novo_cliente" class="form-group full" style="display:none; background: #fffde7; border: 1px dashed #f39c12; padding: 15px; border-radius: 8px;">
@@ -640,103 +601,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             else nomeInput.removeAttribute('required');
         }
 
-        // ---------- INSTALAÇÃO (do cliente escolhido, ou nova) ----------
-        const OBRAS = <?= json_encode(array_map(fn($o) => ['id' => (int)$o['id'], 'c' => (int)$o['id_cliente'], 'n' => $o['nome'], 'm' => $o['morada'] ?? '', 'r' => $o['referencia_obra'] ?? ''], $obras_todas), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
-        let obraPre = <?= json_encode($val_id_obra) ?>;
-        function preencherInstalacoes() {
-            const cli = document.getElementById('select_cliente').value;
-            const sel = document.getElementById('sel_obra');
-            const atual = sel.value || obraPre;
-            sel.innerHTML = '';
-            const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); return o; };
-            add('', cli ? '-- Selecione --' : '-- Escolha primeiro o cliente --');
-            if (cli) {
-                add('nova', '+ Nova instalação').style.fontWeight = 'bold';
-                OBRAS.filter(o => String(o.c) === cli).forEach(o => add(o.id, (o.r ? o.r + ' · ' : '') + o.n));
-            }
-            if (cli === 'novo') sel.value = 'nova';
-            else if ([...sel.options].some(o => o.value === String(atual))) sel.value = String(atual);
-            obraPre = '';
-            aoMudarInstalacao();
-        }
-        function aoMudarInstalacao() {
-            const v = document.getElementById('sel_obra').value;
-            document.getElementById('box_nova_inst').style.display = (v === 'nova') ? '' : 'none';
-            document.getElementById('nome_inst').required = (v === 'nova');
-            const o = OBRAS.find(x => String(x.id) === v);
-            if (o && o.m) document.querySelector('input[name="morada_obra"]').value = o.m;
-        }
-        document.addEventListener('DOMContentLoaded', preencherInstalacoes);
 
         function aoMudarCliente(val) {
             toggleNovoCliente(val);
-            preencherInstalacoes();
-            if(val !== 'novo' && val !== '') {
-                const select = document.getElementById('select_cliente');
-                const selectedOption = select.options[select.selectedIndex];
-                
-                const morada = selectedOption.getAttribute('data-morada') || '';
-                const cidade = selectedOption.getAttribute('data-cidade') || '';
-                const moradaInput = document.querySelector('input[name="morada_obra"]');
-                
-                let moradaCompleta = morada.trim();
-                if (cidade.trim() !== '') {
-                    moradaCompleta += (moradaCompleta !== '' ? ', ' : '') + cidade.trim();
-                }
-                if (moradaCompleta !== '') {
-                    moradaInput.value = moradaCompleta;
-                }
-            }
+            instalacaoAoMudarCliente();
         }
-
-        // --- SISTEMA GPS (OBTER LOCALIZAÇÃO) ---
-        function obterLocalizacaoGPS() {
-            const inputMorada = document.querySelector('input[name="morada_obra"]');
-            
-            if (!navigator.geolocation) {
-                alert("O seu navegador não suporta geolocalização.");
-                return;
-            }
-
-            inputMorada.value = "A obter localização GPS...";
-
-            navigator.geolocation.getCurrentPosition(
-                (position) => {
-                    const lat = position.coords.latitude;
-                    const lon = position.coords.longitude;
-                    
-                    // Utiliza API gratuita do OpenStreetMap para Reverse Geocoding
-                    fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}`)
-                        .then(response => response.json())
-                        .then(data => {
-                            if (data && data.address) {
-                                let moradaFormatada = [];
-                                if (data.address.road) moradaFormatada.push(data.address.road);
-                                if (data.address.house_number) moradaFormatada.push(data.address.house_number);
-                                if (data.address.postcode) moradaFormatada.push(data.address.postcode);
-                                
-                                let localidade = data.address.city || data.address.town || data.address.village;
-                                if (localidade) moradaFormatada.push(localidade);
-                                
-                                inputMorada.value = moradaFormatada.join(', ') || data.display_name;
-                            } else {
-                                inputMorada.value = `${lat}, ${lon}`;
-                            }
-                        })
-                        .catch(error => {
-                            console.error("Erro na conversão GPS:", error);
-                            inputMorada.value = `${lat}, ${lon}`; // Em caso de erro na API, guarda as coordenadas
-                        });
-                },
-                (error) => {
-                    console.error("Erro de GPS:", error);
-                    alert("Não foi possível obter a localização. Verifique as permissões de localização do seu navegador.");
-                    inputMorada.value = "";
-                },
-                { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-            );
-        }
-
         // ==========================================
         // GESTÃO DA TABELA DINÂMICA DE CÂMARAS
         // ==========================================
@@ -899,5 +768,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         });
     </script>
+    <?= instalacaoMoradaJs() ?>
+    <?= instalacaoSeletorJs($obras_todas, $val_id_obra) ?>
 </body>
 </html>

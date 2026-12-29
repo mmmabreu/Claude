@@ -2,6 +2,7 @@
 session_start();
 require_once 'db.php';
 require_once 'functions.php';
+require_once 'instalacao_comum.php';   // instalações (ficam em Obras): número, morada / código postal / concelho
 
 if (!isset($_SESSION['user_id'])) { header("Location: index.php"); exit; }
 
@@ -46,11 +47,40 @@ function validarNIF($nif) {
 $mensagem = ''; 
 $tipo_mensagem = '';
 
+// FAILSAFE: ficha ligada a uma instalação + morada em 3 campos
+try {
+    $pdo->exec("ALTER TABLE termos_intrusao ADD COLUMN IF NOT EXISTS id_obra INT NULL");
+    $pdo->exec("ALTER TABLE termos_intrusao ADD COLUMN IF NOT EXISTS cp_obra VARCHAR(8) NULL");
+    $pdo->exec("ALTER TABLE termos_intrusao ADD COLUMN IF NOT EXISTS concelho_obra VARCHAR(80) NULL");
+} catch(Exception $e) { error_log('termo_intrusao_form.php (instalação): ' . $e->getMessage()); }
+instalacaoColunas($pdo);
+$obras_todas = instalacaoLista($pdo);
+
+if (!function_exists('gerar_csrf_token')) {
+    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
+    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
+}
+// NUNCA PERDER DADOS: cópia da ficha (com os equipamentos) antes de a alterar
+function intrusaoArquivar($pdo, $id) {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS termos_intrusao_arquivo (
+        id INT AUTO_INCREMENT PRIMARY KEY, id_termo INT NOT NULL, acao VARCHAR(30) NOT NULL, dados_json LONGTEXT NOT NULL, equipamentos_json LONGTEXT NULL,
+        arquivado_por INT NULL, arquivado_em DATETIME NOT NULL, INDEX (id_termo)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $st = $pdo->prepare("SELECT * FROM termos_intrusao WHERE id = ?"); $st->execute([$id]);
+    if ($v = $st->fetch(PDO::FETCH_ASSOC)) {
+        $se = $pdo->prepare("SELECT * FROM termos_intrusao_equipamentos WHERE id_termo = ? ORDER BY id ASC"); $se->execute([$id]);
+        $jf = JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
+        $pdo->prepare("INSERT INTO termos_intrusao_arquivo (id_termo, acao, dados_json, equipamentos_json, arquivado_por, arquivado_em) VALUES (?, 'alterada', ?, ?, ?, NOW())")
+            ->execute([$id, json_encode($v, $jf), json_encode($se->fetchAll(PDO::FETCH_ASSOC), $jf), (int)($_SESSION['user_id'] ?? 0)]);
+    }
+}
+if (isset($_GET['editado'])) { $mensagem = "Ficha de intrusão guardada com sucesso."; $tipo_mensagem = "sucesso"; }
+
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 $modo_editar = !empty($id);
 
 // Modificado para selecionar também a morada e a cidade/concelho
-$clientes = $pdo->query("SELECT id, nome, morada, cidade FROM clientes WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+$clientes = $pdo->query("SELECT id, nome, morada, codigo_postal, cidade FROM clientes WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
 
 // 1. CARREGAR DADOS
 $equipamentos_tabela = [];
@@ -83,6 +113,12 @@ if ($modo_editar) {
 // 2. PROCESSAR GRAVAÇÃO
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
+        // REGRA DE OURO 7: token CSRF
+        if (!validar_csrf_token($_POST['csrf_token'] ?? '')) throw new Exception("A sessão expirou ou o pedido não é válido. Atualize a página e grave de novo.");
+        if ($modo_editar) intrusaoArquivar($pdo, $id);   // fora da transação (CREATE TABLE)
+        $mi = instalacaoMoradaPost('inst_');
+        $_POST['morada_obra'] = $mi['morada'];
+
         $pdo->beginTransaction();
 
         $id_cliente_final = $_POST['id_cliente'];
@@ -98,6 +134,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             $id_cliente_final = $pdo->lastInsertId();
         }
+
+        // INSTALAÇÃO (fica em Obras): escolher uma do cliente ou criar uma nova com o número partilhado
+        $ref_atual = '';
+        if ($modo_editar) {
+            $st_r = $pdo->prepare("SELECT referencia_termo FROM termos_intrusao WHERE id = ?"); $st_r->execute([$id]);
+            $ref_atual = trim((string)$st_r->fetchColumn());
+        }
+        [$id_obra_final, $referencia_final, $nome_inst] = instalacaoResolver($pdo, $ref_atual, $id_cliente_final, $mi, $_POST['data_emissao'] ?? '', 'Ficha de Intrusão');
+        $_POST['nome_obra'] = $nome_inst;
 
         if ($modo_editar) {
             $sql = "UPDATE termos_intrusao SET 
@@ -117,15 +162,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
             $stmt = $pdo->prepare($sql);
             $stmt->execute([
-                $_POST['referencia_termo'], $_POST['data_emissao'], $id_cliente_final, $_POST['nome_obra'], $_POST['morada_obra'],
+                $referencia_final, $_POST['data_emissao'], $id_cliente_final, $_POST['nome_obra'], $_POST['morada_obra'],
                 $_POST['marca_central'], $_POST['ref_central'], trim($_POST['numero_serie'] ?? ''), trim($_POST['localizacao_central'] ?? '')
             ]);
             $id_atual = $pdo->lastInsertId();
-            
-            // Atualizar sequência global apenas se for um novo registo
-            $stmt_seq = $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?");
-            $stmt_seq->execute([$_POST['referencia_termo'], $_POST['referencia_termo']]);
         }
+        $pdo->prepare("UPDATE termos_intrusao SET id_obra = ?, referencia_termo = ?, cp_obra = ?, concelho_obra = ? WHERE id = ?")
+            ->execute([$id_obra_final, $referencia_final, $mi['cp'] ?: null, $mi['concelho'] ?: null, $id_atual]);
 
         // Processar Linhas de Equipamento
         $pdo->prepare("DELETE FROM termos_intrusao_equipamentos WHERE id_termo = ?")->execute([$id_atual]);
@@ -146,12 +189,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $pdo->commit();
-        header("Location: termos_intrusao.php?sucesso=1");
+        // Depois de gravar: voltar à lista ou continuar na ficha
+        if (($_POST['redirect_action'] ?? 'voltar') === 'continuar') header("Location: termo_intrusao_form.php?id=" . (int)$id_atual . "&editado=1");
+        else header("Location: termos_intrusao.php?sucesso=1");
         exit;
     } catch (Exception $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         $mensagem = $e->getMessage();
         $tipo_mensagem = "erro";
+        $doc = array_merge($doc, $_POST);   // não perder o que foi preenchido
     }
 }
 ?>
@@ -159,8 +205,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <html lang="pt-PT">
 <head>
     <meta charset="UTF-8">
-    <title><?= $titulo_pagina ?> - MAB</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title><?= htmlspecialchars($titulo_pagina) ?> - MAB</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- REGRA DE OURO 8: ícone MAB no separador -->
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         body { font-family: system-ui, sans-serif; background: #f7f9fc; margin: 0; color: #333; padding-bottom: 90px; }
@@ -168,8 +217,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .topbar { background-color: #fff; padding: 10px 40px; box-shadow: 0 2px 15px rgba(0,0,0,0.05); display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; }
         .topbar-left .logo { height: 35px; }
         .topbar-right { display: flex; align-items: center; gap: 20px; }
-        .btn-back { color: #576574; text-decoration: none; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; transition: color 0.2s; }
-        .btn-back:hover { color: #34495e; }
+        .btn-voltar { width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 1px solid #e8ecf1; color: #576574; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-size: 16px; transition: 0.2s; box-shadow: 0 2px 6px rgba(0,0,0,0.04); flex-shrink: 0; }
+        .btn-voltar:hover { background: #eef2f6; color: #34495e; }
+        .user-menu { position: relative; display: inline-block; }
+        .user-btn { background: none; border: none; font-size: 15px; font-weight: 600; color: #2c3e50; cursor: pointer; display: flex; align-items: center; gap: 8px; font-family: inherit; }
+        .user-avatar { background: #e74c3c; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-size: 14px; border: 2px solid #fadbd8; }
+        .dropdown-content { display: none; position: absolute; right: 0; top: 100%; margin-top: 10px; background: #fff; min-width: 180px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); border-radius: 8px; overflow: hidden; border: 1px solid #f1f2f6; z-index: 200; }
+        .dropdown-content a { color: #576574; padding: 12px 20px; text-decoration: none; display: block; font-size: 14px; }
+        .dropdown-content a:hover { background: #fdf2f2; color: #b32a2a; }
+        .user-menu.aberto .dropdown-content { display: block; }
+        @media (hover: hover) { .user-menu:hover .dropdown-content { display: block; } }
+        .alert-sucesso { background: #e9f7ef !important; color: #1e8449 !important; border-color: #c8e6c9 !important; }
+        .modal-g { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 1001; justify-content: center; align-items: center; padding: 20px; }
+        .modal-g.show { display: flex; }
+        .modal-g .caixa { background: #fff; padding: 28px; border-radius: 12px; width: 100%; max-width: 400px; text-align: center; }
+        .modal-g h3 { margin: 0 0 8px; color: #2c3e50; }
+        .modal-g p { color: #576574; margin: 0 0 18px; }
+        .modal-g .botoes { display: flex; flex-direction: column; gap: 10px; }
+        .modal-g .botoes button { padding: 14px; border-radius: 8px; border: none; font-weight: 700; font-size: 14px; cursor: pointer; font-family: inherit; }
+        .modal-g .b-voltar { background: #f1f2f6; color: #576574; }
+        .modal-g .b-continuar { background: #34495e; color: #fff; }
+        .modal-g .b-cancelar { background: none !important; color: #95a5a6; font-weight: 600 !important; padding: 6px !important; }
         
         .container { max-width: 1200px; margin: 20px auto; padding: 0 20px; }
         .page-header { margin-bottom: 25px; border-bottom: 1px solid #e1e5ea; padding-bottom: 15px; }
@@ -218,7 +286,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         @media (max-width: 768px) {
             .topbar { padding: 10px 15px; }
-            .btn-back span { display: none; }
+            .user-nome { display: none; }
             .page-header { margin-bottom: 15px; padding-bottom: 10px; }
             .page-title { font-size: 18px; }
             .card { padding: 15px; margin-bottom: 15px; }
@@ -247,22 +315,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <header class="topbar">
         <div class="topbar-left"><a href="index.php"><img src="mab.png" alt="MAB" class="logo"></a></div>
         <div class="topbar-right">
-            <a href="termos_intrusao.php" class="btn-back" title="Voltar à Listagem"><i class="fa-solid fa-arrow-left"></i> <span>Voltar</span></a>
+            <a href="termos_intrusao.php" class="btn-voltar" title="Voltar" aria-label="Voltar"><i class="fa-solid fa-arrow-left"></i></a>
+            <div class="user-menu">
+                <button type="button" class="user-btn">
+                    <div class="user-avatar"><i class="fa-solid fa-user"></i></div>
+                    <span class="user-nome"><?= htmlspecialchars($primeiro_nome) ?></span>
+                    <i class="fa-solid fa-chevron-down" style="font-size: 10px;"></i>
+                </button>
+                <div class="dropdown-content">
+                    <a href="perfil.php">O meu perfil</a>
+                    <?php if ($is_admin): ?><a href="configuracoes.php">Configurações</a><?php endif; ?>
+                    <a href="index.php?logout=1" style="color: #e74c3c; border-top: 1px solid #f1f2f6;"><i class="fa-solid fa-right-from-bracket" style="width:20px;"></i> Sair</a>
+                </div>
+            </div>
         </div>
     </header>
 
     <div class="container">
-        <?php if ($mensagem): ?><div class="alert"><?= htmlspecialchars($mensagem) ?></div><?php endif; ?>
+        <?php if ($mensagem): ?><div class="alert <?= $tipo_mensagem === 'sucesso' ? 'alert-sucesso' : '' ?>"><?= htmlspecialchars($mensagem) ?></div><?php endif; ?>
 
         <div class="page-header">
-            <h1 class="page-title"><i class="fa-solid fa-shield-halved"></i> <?= $titulo_pagina ?></h1>
+            <h1 class="page-title"><i class="fa-solid fa-shield-halved"></i> <?= htmlspecialchars($titulo_pagina) ?></h1>
         </div>
 
         <form method="POST" id="formIntrusao">
+            <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
+            <input type="hidden" name="redirect_action" id="redirect_action" value="voltar">
             <div class="card">
-                <h2><i class="fa-solid fa-building"></i> Cliente e Obra</h2>
+                <h2><i class="fa-solid fa-building"></i> Cliente e Instalação</h2>
                 <div class="form-grid">
-                    <div class="form-group"><label>Referência Nº</label><input type="text" name="referencia_termo" value="<?= htmlspecialchars($doc['referencia_termo']) ?>" readonly style="background:#fdfdfd; font-weight:bold; color:#34495e;"></div>
+                    <div class="form-group"><label>Referência Nº</label><input type="text" name="referencia_termo" value="<?= htmlspecialchars($doc['referencia_termo']) ?>" readonly style="background:#fdfdfd; font-weight:bold; color:#34495e;"><?php if (!$modo_editar): ?><small style="color:#95a5a6; font-size:11px; margin-top:3px;">Previsto — o número fica reservado ao gravar.</small><?php endif; ?></div>
                     <div class="form-group"><label>Data</label><input type="date" name="data_emissao" value="<?= htmlspecialchars($doc['data_emissao']) ?>" required></div>
                     <div class="form-group">
                         <label>Cliente *</label>
@@ -270,12 +352,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             <option value="">-- Selecione --</option>
                             <option value="novo" style="font-weight:bold; color:#f39c12;">+ Criar Novo Cliente</option>
                             <?php foreach($clientes as $c): ?>
-                                <option value="<?= $c['id'] ?>" data-morada="<?= htmlspecialchars($c['morada'] ?? '') ?>" data-cidade="<?= htmlspecialchars($c['cidade'] ?? '') ?>" <?= (($doc['id_cliente'] ?? '') == $c['id']) ? 'selected' : '' ?>><?= htmlspecialchars($c['nome']) ?></option>
+                                <option value="<?= $c['id'] ?>" data-morada="<?= htmlspecialchars($c['morada'] ?? '') ?>" data-cidade="<?= htmlspecialchars($c['cidade'] ?? '') ?>" data-cp="<?= htmlspecialchars($c['codigo_postal'] ?? '') ?>" <?= (($doc['id_cliente'] ?? '') == $c['id']) ? 'selected' : '' ?>><?= htmlspecialchars($c['nome']) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="form-group"><label>Obra / Local *</label><input type="text" name="nome_obra" value="<?= htmlspecialchars($doc['nome_obra'] ?? '') ?>" required></div>
-                    <div class="form-group full"><label>Morada da Instalação</label><input type="text" name="morada_obra" value="<?= htmlspecialchars($doc['morada_obra'] ?? '') ?>"></div>
+                    <?php
+                        $val_id_obra = (string)($doc['id_obra'] ?? '');
+                        if ($val_id_obra === '' && $modo_editar) $val_id_obra = 'nova';   // ficha antiga: propõe criar a instalação
+                    ?>
+                    <?= instalacaoSeletorHtml($doc['nome_obra'] ?? '') ?>
+                    <div class="form-group full">
+                        <?= instalacaoMoradaHtml($doc['inst_morada'] ?? $doc['morada_obra'] ?? '', $doc['inst_cp'] ?? $doc['cp_obra'] ?? '', $doc['inst_concelho'] ?? $doc['concelho_obra'] ?? '', 'inst_') ?>
+                    </div>
 
                     <div id="form_novo_cliente" class="form-group full" style="display:none; background: #fffde7; border: 1px dashed #f39c12; padding: 15px; border-radius: 8px;">
                         <h3 style="color:#f39c12; margin:0 0 10px 0; font-size:13px;"><i class="fa-solid fa-user-plus"></i> Novo Cliente</h3>
@@ -342,7 +430,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </form>
     </div>
 
+    <!-- Ao gravar: voltar à lista ou continuar na ficha -->
+    <div class="modal-g" id="modalGravar">
+        <div class="caixa">
+            <h3><i class="fa-solid fa-floppy-disk"></i> Gravar ficha de intrusão</h3>
+            <p>O que pretende fazer depois de gravar?</p>
+            <div class="botoes">
+                <button type="button" class="b-voltar" onclick="gravarE('voltar')"><i class="fa-solid fa-arrow-left"></i> Gravar e voltar à lista</button>
+                <button type="button" class="b-continuar" onclick="gravarE('continuar')"><i class="fa-solid fa-pen-to-square"></i> Gravar e continuar na ficha</button>
+                <button type="button" class="b-cancelar" onclick="document.getElementById('modalGravar').classList.remove('show')">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
     <script>
+        // Gravar: pergunta primeiro se volta à lista ou continua na ficha (campos obrigatórios avisam antes)
+        let destinoEscolhido = false;
+        document.getElementById('formIntrusao').addEventListener('submit', function (e) {
+            if (destinoEscolhido) return;
+            e.preventDefault();
+            document.getElementById('modalGravar').classList.add('show');
+        });
+        function gravarE(destino) {
+            const f = document.getElementById('formIntrusao');
+            document.getElementById('modalGravar').classList.remove('show');
+            if (!f.checkValidity()) { f.reportValidity(); return; }
+            document.getElementById('redirect_action').value = destino;
+            destinoEscolhido = true;
+            f.requestSubmit ? f.requestSubmit() : f.submit();
+        }
+        window.addEventListener('click', e => { if (e.target && e.target.id === 'modalGravar') e.target.classList.remove('show'); });
+        // Menu do utilizador: abre com um toque (ecrãs táteis)
+        (function () {
+            const menu = document.querySelector('.user-menu'); if (!menu) return;
+            menu.querySelector('.user-btn').addEventListener('click', function (e) { e.stopPropagation(); menu.classList.toggle('aberto'); });
+            document.addEventListener('click', function () { menu.classList.remove('aberto'); });
+        })();
+
         function toggleNovoCliente(val) {
             const div = document.getElementById('form_novo_cliente');
             const nomeInput = document.getElementById('novo_cliente_nome');
@@ -353,24 +477,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         function aoMudarCliente(val) {
             toggleNovoCliente(val);
-            
-            if(val !== 'novo' && val !== '') {
-                const select = document.getElementById('select_cliente');
-                const selectedOption = select.options[select.selectedIndex];
-                
-                const morada = selectedOption.getAttribute('data-morada') || '';
-                const cidade = selectedOption.getAttribute('data-cidade') || '';
-                const moradaInput = document.querySelector('input[name="morada_obra"]');
-                
-                let moradaCompleta = morada.trim();
-                if (cidade.trim() !== '') {
-                    moradaCompleta += (moradaCompleta !== '' ? ', ' : '') + cidade.trim();
-                }
-                
-                if (moradaCompleta !== '') {
-                    moradaInput.value = moradaCompleta;
-                }
-            }
+            instalacaoAoMudarCliente();
         }
 
         // ==========================================
@@ -578,5 +685,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             atualizarAlertaSirene();
         });
     </script>
+    <?= instalacaoMoradaJs() ?>
+    <?= instalacaoSeletorJs($obras_todas, $val_id_obra) ?>
 </body>
 </html>

@@ -8,6 +8,7 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 require_once 'db.php';
+require_once 'instalacao_comum.php';
 require_once('fpdf/fpdf.php');
 
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
@@ -26,6 +27,8 @@ try {
     $stmt = $pdo->prepare($sql);
     $stmt->execute([$id]);
     $doc = $stmt->fetch(PDO::FETCH_ASSOC);
+    // Morada da instalação completa: morada, código postal e concelho
+    if (is_array($doc) && (!empty($doc['cp_obra']) || !empty($doc['concelho_obra']))) $doc['morada_obra'] = instalacaoMoradaLinha($doc['morada_obra'] ?? '', $doc['cp_obra'] ?? '', $doc['concelho_obra'] ?? '');
 
     if (!$doc) { 
         ob_end_clean();
@@ -109,8 +112,8 @@ $pdf->DrawRow('Cliente:', $doc['cliente_nome']);
 $pdf->DrawRow('Data:', date('d/m/Y', strtotime($doc['data_emissao'])), 'Ref. Interna:', $doc['referencia_termo']);
 $pdf->DrawRow('NIF:', $doc['cliente_nif']);
 $pdf->DrawRow('Morada Sede:', $morada_cli);
-$pdf->DrawRow('Local Obra:', $doc['nome_obra']);
-$pdf->DrawRow('Morada Obra:', $doc['morada_obra']);
+$pdf->DrawRow('Instalação:', $doc['nome_obra']);
+$pdf->DrawRow('Morada Instalação:', $doc['morada_obra']);
 
 $pdf->DrawBoxTitle('EQUIPAMENTO DE GRAVAÇÃO (DVR / NVR)');
 $pdf->DrawRow('Marca:', $doc['marca_gravador'], 'Modelo:', $doc['modelo_gravador']);
