@@ -33,6 +33,12 @@ Estas regras ficam assinaladas nos comentários do código com `REGRA DE OURO`.
   de gravado), mais «Cancelar». Se faltar um campo obrigatório, avisa antes de abrir a janela.
 - **Pesquisa de material**: em todas as pesquisas / listas de escolha de artigos ou produtos, cada opção aparece sempre como
   `descrição | referência do fabricante | marca` (partes vazias omitidas). A pesquisa encontra por qualquer uma das três.
+- **Escolha de obra / instalação**: em todas as pesquisas e listas de escolha de obras ou instalações, cada opção aparece
+  sempre como `26xxxx | nome do cliente | nome da obra/instalação` (partes vazias omitidas), com uma caixa de pesquisa
+  que encontra por qualquer uma das três. Usar `obra_rotulo_comum.php` (`obraRotulo()` e `<select data-pesquisa-obra>`).
+- **«Instalação» em vez de «Obra»**: no CCTV, Alarme de Intrusão, SADI, Iluminação de Emergência e Sinalização. A instalação
+  fica em Obras (tipo «Instalação»). A morada da instalação tem 3 campos: morada (com GPS), código postal `0000-000` e
+  concelho (lista de Portugal, Braga primeiro). Usar `instalacao_comum.php`.
 - **Nunca perder dados**: ao alterar, substituir ou "apagar", guardar histórico ou arquivar. Os apagamentos pedem a password de segurança.
 - **Nome dos PDFs de orçamento**: sempre `ORC{número}.pdf`.
 - **Instalações elétricas**: os cálculos respeitam sempre as RTIEBT.

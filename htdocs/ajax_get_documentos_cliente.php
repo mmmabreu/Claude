@@ -15,7 +15,7 @@ if (!$id_cliente || !in_array($tipo, ['obra', 'orcamento'])) {
 
 if ($tipo === 'obra') {
     // CORRIGIDO: Apenas obras 'Planeamento' ou 'Em Curso' (Reflete a BD real)
-    $sql = "SELECT id, referencia_obra as ref, nome as descricao FROM obras WHERE id_cliente = ? AND (estado IN ('Planeamento', 'Em Curso') OR id = ?) ORDER BY id DESC";
+    $sql = "SELECT id, referencia_obra as ref, nome as descricao, (SELECT c_r.nome FROM clientes c_r WHERE c_r.id = obras.id_cliente) AS cliente FROM obras WHERE id_cliente = ? AND (estado IN ('Planeamento', 'Em Curso') OR id = ?) ORDER BY id DESC";
     $stmt = $pdo->prepare($sql);
     $stmt->execute([$id_cliente, $id_doc_atual]);
     echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC));

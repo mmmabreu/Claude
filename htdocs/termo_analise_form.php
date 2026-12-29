@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO 1: Validação de sessão
 if (!isset($_SESSION['user_id'])) { header("Location: index.php"); exit; }
@@ -213,7 +214,7 @@ if (isset($_GET['ajax_save'])) {
 }
 
 $clientes = $pdo->query("SELECT id, nome, nif FROM clientes WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
-$obras = $pdo->query("SELECT id, id_cliente, nome, referencia_obra FROM obras WHERE estado != 'Concluída' ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+$obras = $pdo->query("SELECT id, id_cliente, nome, referencia_obra, (SELECT c_r.nome FROM clientes c_r WHERE c_r.id = obras.id_cliente) AS cliente_nome FROM obras WHERE estado != 'Concluída' ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
 ?>
 <!DOCTYPE html>
 <html lang="pt-PT">
@@ -297,6 +298,7 @@ $obras = $pdo->query("SELECT id, id_cliente, nome, referencia_obra FROM obras WH
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
     <header class="topbar">
         <div class="topbar-left"><a href="index.php" title="Página inicial"><img src="mab.png" class="logo" alt="MAB"></a></div>
         <div class="topbar-right">
@@ -345,7 +347,7 @@ $obras = $pdo->query("SELECT id, id_cliente, nome, referencia_obra FROM obras WH
                     </div>
                     <div class="form-group full">
                         <label>Obra / Projeto *</label>
-                        <select name="id_obra" id="sel_obra" onchange="aoSelecionarObra()" required>
+                        <select name="id_obra" id="sel_obra" data-pesquisa-obra onchange="aoSelecionarObra()" required>
                             <option value="">-- Primeiro escolha o Cliente --</option>
                         </select>
                     </div>
@@ -609,7 +611,7 @@ $obras = $pdo->query("SELECT id, id_cliente, nome, referencia_obra FROM obras WH
             selObra.innerHTML = '<option value="">-- Selecione a Obra --</option>';
             if(id==='novo') selObra.innerHTML += '<option value="nova" selected>+ NOVA OBRA AUTOMÁTICA</option>';
             else if(id) {
-                obrasData.filter(o => o.id_cliente == id).forEach(o => selObra.add(new Option(o.nome, o.id)));
+                obrasData.filter(o => o.id_cliente == id).forEach(o => selObra.add(new Option(obraRotulo(o.referencia_obra, o.cliente_nome, o.nome), o.id)));
                 selObra.innerHTML += '<option value="nova">+ CRIAR NOVA OBRA PARA ESTE CLIENTE</option>';
             }
             aoSelecionarObra();

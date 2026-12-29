@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO 1: Validação de sessão
 if (!isset($_SESSION['user_id'])) { 
@@ -78,7 +79,7 @@ $instalacoes_db = [];
 
 // Buscar Listas Base
 $clientes = $pdo->query("SELECT id, nome, nif FROM clientes WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
-$obras = $pdo->query("SELECT id, id_cliente, nome, morada, referencia_obra FROM obras WHERE estado != 'Concluída' ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+$obras = $pdo->query("SELECT id, id_cliente, nome, morada, referencia_obra, (SELECT c_r.nome FROM clientes c_r WHERE c_r.id = obras.id_cliente) AS cliente_nome FROM obras WHERE estado != 'Concluída' ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
 
 if ($modo_editar) {
     $stmt = $pdo->prepare("SELECT * FROM termos_eletrico WHERE id = ?");
@@ -360,6 +361,7 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php" title="Página inicial"><img src="mab.png" alt="MAB" class="logo"></a></div>
@@ -428,7 +430,7 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
                     
                     <div class="form-group" style="grid-column: span 4;">
                         <label>Obra</label>
-                        <select name="id_obra" id="sel_obra" onchange="aoSelecionarObra()" required>
+                        <select name="id_obra" id="sel_obra" data-pesquisa-obra onchange="aoSelecionarObra()" required>
                             <option value="">-- Escolha o Cliente --</option>
                             </select>
                     </div>
@@ -631,10 +633,10 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
             <div style="text-align: left;">
                 <label style="font-weight: 600; color: #2c3e50; display: block; margin-bottom: 8px;">A partir de Obra Existente</label>
                 <div style="display: flex; gap: 10px;">
-                    <select id="select_import_obra" style="flex: 1; padding: 10px; border-radius: 6px; border: 1px solid #dcdde1; outline:none;">
+                    <select id="select_import_obra" data-pesquisa-obra style="flex: 1; padding: 10px; border-radius: 6px; border: 1px solid #dcdde1; outline:none;">
                         <option value="">-- Selecione uma Obra --</option>
                         <?php foreach($obras as $o): ?>
-                            <option value="<?= $o['id'] ?>">REF: <?= $o['referencia_obra'] ?> - <?= htmlspecialchars($o['nome']) ?></option>
+                            <option value="<?= $o['id'] ?>"><?= htmlspecialchars(obraRotulo($o['referencia_obra'] ?? '', $o['cliente_nome'] ?? '', $o['nome'])) ?></option>
                         <?php endforeach; ?>
                     </select>
                     <button type="button" class="btn-primary" style="width: auto; background: #9b59b6;" onclick="executarImportacao('obra')">Importar</button>
@@ -763,7 +765,7 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
             } else if (id) { 
                 selectObra.innerHTML = '<option value="">-- Selecione --</option>'; 
                 obrasData.filter(o => o.id_cliente == id).forEach(o => {
-                    let opt = new Option(o.nome, o.id);
+                    let opt = new Option(obraRotulo(o.referencia_obra, o.cliente_nome, o.nome), o.id);
                     if (o.id == id_obra_pre_selecionada) opt.selected = true;
                     selectObra.add(opt);
                 }); 

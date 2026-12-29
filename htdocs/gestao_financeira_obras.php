@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO: Validação de sessão e funções centralizadas
 if (file_exists('functions.php')) { 
@@ -48,7 +49,7 @@ $obra_id = filter_input(INPUT_GET, 'id_obra', FILTER_VALIDATE_INT);
 // Busca todas as obras
 $obras_lista = [];
 try {
-    $obras_lista = $pdo->query("SELECT id, referencia_obra, nome, estado FROM obras ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+    $obras_lista = $pdo->query("SELECT id, referencia_obra, nome, estado, (SELECT c_r.nome FROM clientes c_r WHERE c_r.id = obras.id_cliente) AS cliente_nome FROM obras ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
 } catch (Exception $e) {
     die("Erro ao carregar obras: " . $e->getMessage());
 }
@@ -183,6 +184,7 @@ if ($obra_id) {
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><img src="mab.png" height="35"></div>
@@ -201,10 +203,10 @@ if ($obra_id) {
 
         <div class="card">
             <h2 style="border:none; padding:0; margin-bottom:10px;"><i class="fa-solid fa-helmet-safety"></i> Seleção de Obra</h2>
-            <select style="width:100%; padding:12px; font-size:15px; border-radius:8px; border:1px solid #bdc3c7; outline:none; background:#f8f9fa;" onchange="location.href='?id_obra='+this.value">
+            <select style="width:100%; padding:12px; font-size:15px; border-radius:8px; border:1px solid #bdc3c7; outline:none; background:#f8f9fa;" data-pesquisa-obra onchange="location.href='?id_obra='+this.value">
                 <option value="">-- Escolha uma obra para análise financeira --</option>
                 <?php foreach ($obras_lista as $o): ?>
-                    <option value="<?= $o['id'] ?>" <?= ($obra_id == $o['id']) ? 'selected' : '' ?>>REF: <?= $o['referencia_obra'] ?> - <?= $o['nome'] ?></option>
+                    <option value="<?= $o['id'] ?>" <?= ($obra_id == $o['id']) ? 'selected' : '' ?>><?= htmlspecialchars(obraRotulo($o['referencia_obra'] ?? '', $o['cliente_nome'] ?? '', $o['nome'])) ?></option>
                 <?php endforeach; ?>
             </select>
         </div>

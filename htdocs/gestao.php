@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO: Funções centralizadas
 require_once 'functions.php';
@@ -673,6 +674,7 @@ $mes_mapa_seguinte = date('Y-m', strtotime('+1 month', $timestamp_mes_mapa));
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php"><img src="mab.png" alt="MAB" class="logo"></a></div>
@@ -719,13 +721,11 @@ $mes_mapa_seguinte = date('Y-m', strtotime('+1 month', $timestamp_mes_mapa));
         <div class="selector-box">
             <label for="select_obra"><i class="fa-solid fa-helmet-safety"></i> Selecione a Obra para Análise Financeira</label>
             <form method="GET" action="gestao.php">
-                <select name="id_obra" id="select_obra" onchange="this.form.submit()">
+                <select name="id_obra" id="select_obra" data-pesquisa-obra onchange="this.form.submit()">
                     <option value="">-- Escolha uma Obra --</option>
                     <?php foreach ($obras_lista as $obra): ?>
                         <option value="<?= $obra['id'] ?>" <?= ($obra_selecionada == $obra['id']) ? 'selected' : '' ?>>
-                            <?= htmlspecialchars($obra['nome_cliente'] ?: 'Sem Cliente') ?> — <?= htmlspecialchars($obra['nome']) ?>
-                            <?= !empty($obra['referencia_obra']) ? ' (Ref: ' . htmlspecialchars($obra['referencia_obra']) . ')' : '' ?>
-                            [<?= htmlspecialchars($obra['estado']) ?>]
+                            <?= htmlspecialchars(obraRotulo($obra['referencia_obra'] ?? '', $obra['nome_cliente'] ?: 'Sem Cliente', $obra['nome'])) ?>
                         </option>
                     <?php endforeach; ?>
                 </select>

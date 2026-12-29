@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO 1: Validação de sessão
 if (!isset($_SESSION['user_id'])) { 
@@ -92,9 +93,9 @@ if ($ve_acomp && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['apagar_v
 // LÓGICA DO DROPDOWN DE OBRAS
 $params_obras = [];
 if ($is_admin) {
-    $sql_obras_filtro = "SELECT id, nome FROM obras ORDER BY nome ASC";
+    $sql_obras_filtro = "SELECT id, nome, referencia_obra, (SELECT c_r.nome FROM clientes c_r WHERE c_r.id = obras.id_cliente) AS cliente_nome FROM obras ORDER BY nome ASC";
 } else {
-    $sql_obras_filtro = "SELECT DISTINCT o.id, o.nome
+    $sql_obras_filtro = "SELECT DISTINCT o.id, o.nome, o.referencia_obra, (SELECT c_r.nome FROM clientes c_r WHERE c_r.id = o.id_cliente) AS cliente_nome
                          FROM obras o
                          WHERE o.id IN (SELECT r.id_obra FROM relatorios_obra r WHERE r.colaborador_1 = :user_id)
                          ORDER BY o.nome ASC";
@@ -470,6 +471,7 @@ function renderizarTabelaObra($lista, $titulo_obra, $id_obra, $cor_titulo, $tota
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php" title="Página inicial"><img src="mab.png" alt="MAB" class="logo"></a></div>
@@ -520,11 +522,11 @@ function renderizarTabelaObra($lista, $titulo_obra, $id_obra, $cor_titulo, $tota
                     
                     <div class="filter-group" style="flex: 2; min-width: 250px;">
                         <label>Filtrar por Obra</label>
-                        <select name="filtro_obra" onchange="document.getElementById('formFiltros').submit()">
+                        <select name="filtro_obra" data-pesquisa-obra onchange="document.getElementById('formFiltros').submit()">
                             <option value="">-- Todas as Obras --</option>
                             <?php foreach($obras_filtro as $ob_f): ?>
                                 <option value="<?= $ob_f['id'] ?>" <?= ($filtro_obra == $ob_f['id']) ? 'selected' : '' ?>>
-                                    <?= htmlspecialchars($ob_f['nome']) ?>
+                                    <?= htmlspecialchars(obraRotulo($ob_f['referencia_obra'] ?? '', $ob_f['cliente_nome'] ?? '', $ob_f['nome'])) ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>

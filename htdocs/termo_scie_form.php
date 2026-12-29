@@ -8,6 +8,7 @@
 // =====================================================================
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 require_once 'fichas_tecnicas_lib.php';
 
 // 🛡️ GARANTIR QUE A COLUNA NUMERO SUPORTA LETRAS E PONTOS (ex: 55a)
@@ -292,7 +293,7 @@ if (isset($_GET['ajax_save'])) {
 }
 
 $clientes = $pdo->query("SELECT id, nome, nif, telefone, morada, codigo_postal, cidade FROM clientes ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
-$obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada, codigo_postal, concelho FROM obras ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+$obras = $pdo->query("SELECT id, id_cliente, nome as obra_nome, morada, codigo_postal, concelho, referencia_obra, (SELECT c_r.nome FROM clientes c_r WHERE c_r.id = obras.id_cliente) AS cliente_nome FROM obras ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
 // Morada atual (da obra/instalação do termo)
 $m_atual = ['morada' => '', 'codigo_postal' => '', 'concelho' => ''];
 foreach ($obras as $ob) if ((string)$ob['id'] === (string)($termo_data['id_obra'] ?? '')) { $m_atual = $ob; break; }
@@ -401,6 +402,7 @@ foreach ($obras as $ob) if ((string)$ob['id'] === (string)($termo_data['id_obra'
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <datalist id="dl_desc"><?php foreach(array_keys($sugestoes['descricao']) as $v) echo "<option value='".htmlspecialchars($v)."'>"; ?></datalist>
     <datalist id="dl_dyn_ref"></datalist>
@@ -462,7 +464,7 @@ foreach ($obras as $ob) if ((string)$ob['id'] === (string)($termo_data['id_obra'
                     </div>
                     <div class="form-group" style="grid-column: span 2;">
                         <label><?= $T_OBRA ?> *</label>
-                        <select name="id_obra" id="sel_obra" onchange="aoSelecionarObra()" required>
+                        <select name="id_obra" id="sel_obra" data-pesquisa-obra onchange="aoSelecionarObra()" required>
                             <option value="">-- Escolha primeiro o Cliente --</option>
                         </select>
                     </div>
@@ -795,7 +797,7 @@ foreach ($obras as $ob) if ((string)$ob['id'] === (string)($termo_data['id_obra'
             } else if (id) { 
                 selectObra.innerHTML = '<option value="">-- Selecione --</option>'; 
                 obrasData.filter(o => o.id_cliente == id).forEach(o => {
-                    let opt = new Option(o.obra_nome, o.id);
+                    let opt = new Option(obraRotulo(o.referencia_obra, o.cliente_nome, o.obra_nome), o.id);
                     if(o.id == saved_id_obra) opt.selected = true;
                     selectObra.add(opt);
                 }); 

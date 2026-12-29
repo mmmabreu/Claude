@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 if (file_exists('functions.php')) {
     require_once 'functions.php';
@@ -200,7 +201,7 @@ $id_obra_atual = (int)($reg['id_obra'] ?? 0);
 $st = $pdo->prepare("SELECT id, nome, morada, codigo_postal, cidade FROM clientes WHERE ativo = 1 OR id = ? ORDER BY nome ASC");
 $st->execute([$id_cli_atual]);
 $clientes = $st->fetchAll(PDO::FETCH_ASSOC);
-$st = $pdo->prepare("SELECT id, id_cliente, nome, morada, referencia_obra FROM obras WHERE estado != 'Concluída' OR id = ? ORDER BY nome ASC");
+$st = $pdo->prepare("SELECT id, id_cliente, nome, morada, referencia_obra, (SELECT c_r.nome FROM clientes c_r WHERE c_r.id = obras.id_cliente) AS cliente_nome FROM obras WHERE estado != 'Concluída' OR id = ? ORDER BY nome ASC");
 $st->execute([$id_obra_atual]);
 $obras = $st->fetchAll(PDO::FETCH_ASSOC);
 
@@ -399,6 +400,7 @@ $JS = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP;
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php" title="Página inicial"><img src="mab.png" alt="MAB" class="logo"></a></div>
@@ -470,7 +472,7 @@ $JS = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP;
                     </div>
                     <div class="form-group span-2">
                         <label>Obra <small style="text-transform:none; font-weight:500; color:#95a5a6;">(dá o número)</small></label>
-                        <select name="id_obra" id="sel_obra" onchange="atualizarBadge()">
+                        <select name="id_obra" id="sel_obra" data-pesquisa-obra onchange="atualizarBadge()">
                             <option value="">-- Sem obra (gera número novo) --</option>
                         </select>
                     </div>
@@ -790,7 +792,7 @@ $JS = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP;
             const atual = sel.value || OBRA_ATUAL;
             sel.innerHTML = '<option value="">-- Sem obra (gera número novo) --</option>';
             OBRAS.filter(o => !cli || String(o.id_cliente) === String(cli)).forEach(o => {
-                const opt = new Option((o.referencia_obra ? o.referencia_obra + ' – ' : '') + o.nome, o.id);
+                const opt = new Option(obraRotulo(o.referencia_obra, o.cliente_nome, o.nome), o.id);
                 if (String(o.id) === String(atual)) opt.selected = true;
                 sel.add(opt);
             });

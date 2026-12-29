@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 require_once 'relatorios_comum.php';
 
 // REGRA DE OURO 1: Validação de sessão
@@ -397,6 +398,7 @@ foreach ($obras as $o) {
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php"><img src="mab.png" alt="MAB" class="logo"></a></div>
@@ -475,11 +477,11 @@ foreach ($obras as $o) {
                         </div>
                         <div class="form-group">
                             <label>2. Obra *</label>
-                            <select name="id_obra" id="sel_obra" required>
+                            <select name="id_obra" id="sel_obra" data-pesquisa-obra required>
                                 <option value="">-- Selecione primeiro o Cliente --</option>
                                 <?php foreach($obras as $o): ?>
                                     <option value="<?= $o['id'] ?>" data-cliente="<?= (int)($o['id_cliente'] ?? 0) ?>" <?= ($id_obra_atual === (int)$o['id']) ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($o['nome']) ?> <?= !empty($o['referencia_obra']) ? " (Ref: " . htmlspecialchars($o['referencia_obra']) . ")" : "" ?>
+                                        <?= htmlspecialchars(obraRotulo($o['referencia_obra'] ?? '', $o['cliente_nome'] ?? '', $o['nome'])) ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>

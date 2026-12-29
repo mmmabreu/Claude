@@ -6,6 +6,7 @@ error_reporting(E_ALL);
 
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO 1: Validação de sessão
 if (!isset($_SESSION['user_id'])) {
@@ -1185,6 +1186,7 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
 </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php" title="Página inicial"><img src="mab.png" alt="MAB" class="logo"></a></div>
@@ -1513,10 +1515,10 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
             <div style="text-align: left; border-top: 1px dashed #cbd5e1; padding-top: 20px;">
                 <label style="font-weight: 700; color: var(--dark); display: block; margin-bottom: 8px;">A partir de Obra Existente</label>
                 <div style="display: flex; gap: 10px;">
-                    <select id="select_import_obra" style="flex: 1; padding: 12px; border-radius: 8px; border: 1px solid #cbd5e1; background:#fff;">
+                    <select id="select_import_obra" data-pesquisa-obra style="flex: 1; padding: 12px; border-radius: 8px; border: 1px solid #cbd5e1; background:#fff;">
                         <option value="">-- Selecione uma Obra --</option>
                         <?php foreach($obras_import as $o): ?>
-                            <option value="<?= $o['id'] ?>" data-cliente="<?= $o['id_cliente'] ?>">REF: <?= htmlspecialchars($o['referencia_obra'] ?? '') ?> - <?= htmlspecialchars(($o['cliente_nome'] ?? '') . ' (' . ($o['nome'] ?? '') . ')') ?></option>
+                            <option value="<?= $o['id'] ?>" data-cliente="<?= $o['id_cliente'] ?>"><?= htmlspecialchars(obraRotulo($o['referencia_obra'] ?? '', $o['cliente_nome'] ?? '', $o['nome'] ?? '')) ?></option>
                         <?php endforeach; ?>
                     </select>
                     <button type="button" class="btn-primary" style="width: auto; background: #8b5cf6;" onclick="executarImportacao('obra')">Importar</button>

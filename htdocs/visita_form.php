@@ -3,6 +3,7 @@
 ob_start();
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO: Validação de sessão
 if (!isset($_SESSION['user_id'])) {
@@ -674,6 +675,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php" title="Página inicial"><img src="mab.png" alt="MAB" class="logo"></a></div>
@@ -749,7 +751,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
 
                     <div class="form-group" id="bloco_doc_dinamico" style="display:none;">
                         <label id="label_doc_dinamico">Documento</label>
-                        <select name="id_obra_dinamica" id="select_doc_dinamico" onchange="updateReferenciaDinamica()">
+                        <select name="id_obra_dinamica" id="select_doc_dinamico" data-pesquisa-obra onchange="updateReferenciaDinamica()">
                             <option value="">-- Selecione o Cliente Primeiro --</option>
                         </select>
                         <small style="color:#7f8c8d; font-size:10px; margin-top:4px;" id="aviso_loading"></small>
@@ -1121,7 +1123,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
                             const option = document.createElement('option');
                             option.value = item.id;
                             option.setAttribute('data-ref', item.ref);
-                            option.text = `[${item.ref}] ${item.descricao}`;
+                            option.text = tipoBusca === 'obra' ? obraRotulo(item.ref, item.cliente, item.descricao) : `[${item.ref}] ${item.descricao}`;   // obras: nº | cliente | obra
 
                             if (tipoBusca === 'obra' && item.id == dbIdObra) option.selected = true;
                             if (tipoBusca === 'orcamento' && item.id == dbIdOrcamento) option.selected = true;

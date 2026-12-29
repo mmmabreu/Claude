@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO 1: Validação de sessão
 if (!isset($_SESSION['user_id'])) {
@@ -121,7 +122,7 @@ $observacoes_db = [];
 
 // Buscar Listas Base
 $clientes = $pdo->query("SELECT id, nome, nif FROM clientes WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
-$obras = $pdo->query("SELECT id, id_cliente, nome, morada, referencia_obra FROM obras WHERE estado != 'Concluída' ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+$obras = $pdo->query("SELECT id, id_cliente, nome, morada, referencia_obra, (SELECT c_r.nome FROM clientes c_r WHERE c_r.id = obras.id_cliente) AS cliente_nome FROM obras WHERE estado != 'Concluída' ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
 
 if ($modo_editar) {
     $stmt = $pdo->prepare("SELECT * FROM vistorias_instalacao WHERE id = ?");
@@ -579,6 +580,7 @@ for ($i = 0; $i < (int)$val_numero_pisos; $i++) {
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php" title="Página inicial"><img src="mab.png" alt="MAB" class="logo"></a></div>
@@ -666,7 +668,7 @@ for ($i = 0; $i < (int)$val_numero_pisos; $i++) {
 
                     <div class="form-group span-4" style="grid-column: span 4;">
                         <label>Obra</label>
-                        <select name="id_obra" id="sel_obra" onchange="aoSelecionarObra()" required>
+                        <select name="id_obra" id="sel_obra" data-pesquisa-obra onchange="aoSelecionarObra()" required>
                             <option value="">-- Escolha o Cliente --</option>
                         </select>
                     </div>
@@ -1255,7 +1257,7 @@ for ($i = 0; $i < (int)$val_numero_pisos; $i++) {
             } else if (id) {
                 selectObra.innerHTML = '<option value="">-- Selecione --</option>';
                 obrasData.filter(o => o.id_cliente == id).forEach(o => {
-                    let opt = new Option((o.referencia_obra ? o.referencia_obra + ' – ' : '') + o.nome, o.id);
+                    let opt = new Option(obraRotulo(o.referencia_obra, o.cliente_nome, o.nome), o.id);
                     if (o.id == id_obra_pre_selecionada) opt.selected = true;
                     selectObra.add(opt);
                 });

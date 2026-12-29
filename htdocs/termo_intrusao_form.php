@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 require_once 'functions.php';
 require_once 'instalacao_comum.php';   // instalações (ficam em Obras): número, morada / código postal / concelho
 
@@ -297,6 +298,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <datalist id="lista_equip_intrusao">
         <option value="Central de Intrusão">

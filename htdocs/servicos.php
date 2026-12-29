@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO 1: Validação de sessão
 if (!isset($_SESSION['user_id'])) { 
@@ -438,6 +439,7 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php" title="Página inicial"><img src="mab.png" alt="MAB" class="logo"></a></div>
@@ -530,7 +532,7 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
                 <input type="hidden" name="converter_ids" id="input_converter_ids">
                 <label style="font-weight:700; font-size:12px; color:#576574;">Obra</label>
-                <select name="converter_obra" id="sel_converter_obra" required style="width:100%; padding:11px; border:1px solid #dcdde1; border-radius:8px; margin:6px 0 4px; font-size:14px;">
+                <select name="converter_obra" id="sel_converter_obra" data-pesquisa-obra required style="width:100%; padding:11px; border:1px solid #dcdde1; border-radius:8px; margin:6px 0 4px; font-size:14px;">
                     <option value="">-- Escolha a obra --</option>
                     <optgroup label="Obras do cliente do serviço" id="og_cliente"></optgroup>
                     <optgroup label="Outras obras" id="og_outras"></optgroup>
@@ -544,7 +546,7 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
         </div>
     </div>
     <script>
-        const OBRAS_CONV = <?= json_encode(array_map(fn($o) => ['id' => (int)$o['id'], 'c' => (int)$o['id_cliente'], 't' => ($o['referencia_obra'] ? $o['referencia_obra'] . ' · ' : '') . $o['nome'] . ($o['cliente_nome'] ? ' — ' . $o['cliente_nome'] : '') . ($o['estado'] === 'Concluída' ? ' (concluída)' : '')], $obras_conv), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const OBRAS_CONV = <?= json_encode(array_map(fn($o) => ['id' => (int)$o['id'], 'c' => (int)$o['id_cliente'], 't' => obraRotulo($o['referencia_obra'] ?? '', $o['cliente_nome'] ?? '', $o['nome']) . ($o['estado'] === 'Concluída' ? ' (concluída)' : '')], $obras_conv), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         function abrirModalConverter(ids, idCliente) {
             document.getElementById('display_conv_txt').innerText = ids.length === 1 ? 'O serviço #' + ids[0] : 'Os ' + ids.length + ' serviços selecionados (#' + ids.join(', #') + ')';
             document.getElementById('input_converter_ids').value = ids.join(',');

@@ -7,6 +7,7 @@ error_reporting(E_ALL);
 try {
     session_start();
     require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
     if (!isset($_SESSION['user_id'])) { 
         header("Location: index.php"); 
@@ -788,6 +789,7 @@ try {
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php"><img src="mab.png" alt="MAB" class="logo"></a></div>
@@ -835,10 +837,10 @@ try {
                 <div class="form-grid">
                     <div>
                         <label>Obra</label>
-                        <select name="id_obra" onchange="location.href='?obra_id='+this.value" <?= $modo_editar ? 'style="pointer-events: none; background: #f1f2f6;" readonly' : 'required' ?>>
+                        <select name="id_obra" <?= $modo_editar ? '' : 'data-pesquisa-obra' ?> onchange="location.href='?obra_id='+this.value" <?= $modo_editar ? 'style="pointer-events: none; background: #f1f2f6;" readonly' : 'required' ?>>
                             <option value="">-- Selecione a Obra --</option>
                             <?php foreach($obras as $o): ?>
-                                <option value="<?= $o['id'] ?>" <?= ($val_id_obra == $o['id'] ? 'selected':'') ?>><?= htmlspecialchars($o['nome']) ?></option>
+                                <option value="<?= $o['id'] ?>" <?= ($val_id_obra == $o['id'] ? 'selected':'') ?>><?= htmlspecialchars(obraRotulo($o['referencia_obra'] ?? '', $o['cliente_nome'] ?? '', $o['nome'])) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>

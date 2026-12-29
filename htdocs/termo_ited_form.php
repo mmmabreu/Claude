@@ -7,6 +7,7 @@
 // =====================================================================
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 require_once 'functions.php';
 require_once 'termos_ited_comum.php';
 
@@ -213,6 +214,7 @@ $JSON = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | 
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
     <header class="topbar">
         <div><a href="index.php" title="Página inicial"><img src="mab.png" alt="MAB" class="logo"></a></div>
         <div class="topbar-right">
@@ -239,9 +241,9 @@ $JSON = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | 
                 <h2><i class="fa-solid fa-building"></i> 1. Obra e edifício</h2>
                 <div class="grid">
                     <div class="fg full"><label>Obra</label>
-                        <select name="id_obra" id="id_obra" onchange="obraEscolhida()">
+                        <select name="id_obra" id="id_obra" data-pesquisa-obra onchange="obraEscolhida()">
                             <option value="">— Sem obra (preencher o edifício à mão) —</option>
-                            <?php foreach ($obras as $o): ?><option value="<?= (int)$o['id'] ?>" <?= (string)$t['id_obra'] === (string)$o['id'] ? 'selected' : '' ?>><?= $e(($o['referencia_obra'] ? '[' . $o['referencia_obra'] . '] ' : '') . $o['nome'] . ($o['cliente_nome'] ? ' — ' . $o['cliente_nome'] : '')) ?></option><?php endforeach; ?>
+                            <?php foreach ($obras as $o): ?><option value="<?= (int)$o['id'] ?>" <?= (string)$t['id_obra'] === (string)$o['id'] ? 'selected' : '' ?>><?= $e(obraRotulo($o['referencia_obra'] ?? '', $o['cliente_nome'] ?? '', $o['nome'])) ?></option><?php endforeach; ?>
                         </select>
                     </div>
                     <div class="fg"><label>Designação do edifício</label><input type="text" name="edificio" id="edificio" maxlength="255" value="<?= $e($t['edificio']) ?>" placeholder="ex.: Moradia T3 / Edifício Sol"></div>

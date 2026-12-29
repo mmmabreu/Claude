@@ -135,7 +135,7 @@ function instalacaoNumeroProjeto($pdo) {
 
 // Todas as obras/instalações (para o seletor, filtrado por cliente no browser)
 function instalacaoLista($pdo) {
-    return $pdo->query("SELECT id, id_cliente, nome, morada, codigo_postal, concelho, referencia_obra FROM obras ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+    return $pdo->query("SELECT id, id_cliente, nome, morada, codigo_postal, concelho, referencia_obra, (SELECT c_r.nome FROM clientes c_r WHERE c_r.id = obras.id_cliente) AS cliente_nome FROM obras ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
 }
 
 // Gravação: devolve [id_obra, referência, nome da instalação]. Lê $_POST['id_obra'] ('nova' ou id) e $_POST['nome_obra'].
@@ -174,7 +174,7 @@ function instalacaoResolver($pdo, $ref_atual, $id_cliente, $mi, $data, $origem) 
 
 // Seletor «Instalação *» + nome da nova instalação (HTML). O cliente tem de estar no <select id="select_cliente">.
 function instalacaoSeletorHtml($nome_atual) {
-    return '<div class="form-group"><label>Instalação *</label><select name="id_obra" id="sel_obra" required onchange="aoMudarInstalacao()"></select>'
+    return '<div class="form-group"><label>Instalação *</label><select name="id_obra" id="sel_obra" data-pesquisa-obra required onchange="aoMudarInstalacao()"></select>'
         . '<small style="color:#95a5a6; font-size:11px; margin-top:3px;">Fica também em Obras, com o mesmo número.</small></div>'
         . '<div class="form-group" id="box_nova_inst"><label>Nome da nova instalação *</label><input type="text" name="nome_obra" id="nome_inst" value="'
         . htmlspecialchars((string)$nome_atual, ENT_QUOTES, 'UTF-8') . '" placeholder="Ex.: Moradia Silva"></div>';
@@ -183,7 +183,7 @@ function instalacaoSeletorHtml($nome_atual) {
 // JavaScript do seletor (incluir uma vez, depois de instalacaoMoradaJs()). $pre: id da instalação atual ou 'nova'.
 function instalacaoSeletorJs($obras, $pre) {
     $dados = json_encode(array_map(fn($o) => ['id' => (int)$o['id'], 'c' => (int)$o['id_cliente'], 'n' => $o['nome'], 'm' => $o['morada'] ?? '',
-        'cp' => $o['codigo_postal'] ?? '', 'co' => $o['concelho'] ?? '', 'r' => $o['referencia_obra'] ?? ''], $obras), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
+        'cp' => $o['codigo_postal'] ?? '', 'co' => $o['concelho'] ?? '', 'r' => $o['referencia_obra'] ?? '', 'cl' => $o['cliente_nome'] ?? ''], $obras), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
     $pre = json_encode((string)$pre);
     return <<<JS
 <script>
@@ -198,7 +198,7 @@ function preencherInstalacoes() {
     add('', cli ? '-- Selecione --' : '-- Escolha primeiro o cliente --');
     if (cli) {
         add('nova', '+ Nova instalação').style.fontWeight = 'bold';
-        OBRAS.filter(o => String(o.c) === cli).forEach(o => add(o.id, (o.r ? o.r + ' · ' : '') + o.n));
+        OBRAS.filter(o => String(o.c) === cli).forEach(o => add(o.id, obraRotulo(o.r, o.cl, o.n)));   // nº | cliente | instalação
     }
     if (cli === 'novo') sel.value = 'nova';
     else if ([...sel.options].some(o => o.value === String(atual))) sel.value = String(atual);

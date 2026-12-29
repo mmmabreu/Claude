@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO 1: Validação de sessão
 if (!isset($_SESSION['user_id'])) { 
@@ -84,7 +85,7 @@ $tem_historico = false;
 if ($is_admin) {
     $colaboradores = $pdo->query("SELECT id, nome FROM utilizadores WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
     $clientes = $pdo->query("SELECT id, nome FROM clientes WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
-    $obras = $pdo->query("SELECT id, id_cliente, nome, referencia_obra, estado FROM obras ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+    $obras = $pdo->query("SELECT id, id_cliente, nome, referencia_obra, estado, (SELECT c_r.nome FROM clientes c_r WHERE c_r.id = obras.id_cliente) AS cliente_nome FROM obras ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
 
     // Verificar se a tabela de histórico existe (desliga a funcionalidade até ser criada)
     try {
@@ -597,6 +598,7 @@ $aba_ativa = (($_POST['aba'] ?? '') === 'geral' && $is_admin) ? 'geral' : 'indiv
     </style>
 </head>
 <body>
+<?= obraPesquisaJs() ?>
 
     <header class="topbar">
         <div class="topbar-left"><a href="index.php"><img src="mab.png" alt="MAB" class="logo"></a></div>
@@ -1046,7 +1048,7 @@ $aba_ativa = (($_POST['aba'] ?? '') === 'geral' && $is_admin) ? 'geral' : 'indiv
 
                     <div class="form-group full" id="ng_grpObra" style="display:none;">
                         <label>Obra *</label>
-                        <select name="id_obra" id="ng_obra">
+                        <select name="id_obra" id="ng_obra" data-pesquisa-obra>
                             <option value="">-- Selecione primeiro o cliente --</option>
                         </select>
                     </div>
@@ -1144,7 +1146,7 @@ $aba_ativa = (($_POST['aba'] ?? '') === 'geral' && $is_admin) ? 'geral' : 'indiv
 
                     <div class="form-group full" id="eg_grpObra" style="display:none;">
                         <label>Obra *</label>
-                        <select name="id_obra" id="eg_obra">
+                        <select name="id_obra" id="eg_obra" data-pesquisa-obra>
                             <option value="">-- Selecione primeiro o cliente --</option>
                         </select>
                     </div>
@@ -1217,8 +1219,7 @@ $aba_ativa = (($_POST['aba'] ?? '') === 'geral' && $is_admin) ? 'geral' : 'indiv
         // Lista de obras (id, id_cliente, label, ativa) para filtrar por cliente no browser.
         // "ativa" = obra em Planeamento ou Em Curso. As inativas só aparecem na edição (se já estavam guardadas).
         const OBRAS = <?= json_encode(array_map(function($o){
-            $label = $o['nome'];
-            if (!empty($o['referencia_obra'])) $label .= ' (' . $o['referencia_obra'] . ')';
+            $label = obraRotulo($o['referencia_obra'] ?? '', $o['cliente_nome'] ?? '', $o['nome']);   // nº | cliente | obra
             $ativa = in_array($o['estado'], ['Planeamento', 'Em Curso']);
             if (!$ativa) $label .= ' — ' . $o['estado'];
             return ['id' => (int)$o['id'], 'id_cliente' => (int)$o['id_cliente'], 'label' => $label, 'ativa' => $ativa];
