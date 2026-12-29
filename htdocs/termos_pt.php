@@ -6,6 +6,7 @@ error_reporting(E_ALL);
 try {
     session_start();
     require_once 'db.php';
+require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abrir / fechar)
 
     if (!isset($_SESSION['user_id'])) { header("Location: index.php"); exit; }
 
@@ -189,7 +190,7 @@ try {
         </div>
 
         <div class="card" style="overflow-x:auto;">
-            <table>
+            <table data-agrupar-cliente<?= !empty($_GET) && array_filter(array_intersect_key($_GET, array_flip(['q','pesquisa','cliente']))) ? ' data-agrupar-aberto' : '' ?>>
                 <thead>
                     <tr>
                         <th width="140">Referência PT</th>
@@ -210,7 +211,7 @@ try {
                             if ($pt['condicao_geral'] == 'deficientes') { $badge_class = 'status-nok'; $badge_text = 'Deficiente'; }
                             if ($pt['condicao_geral'] == 'desistencia') { $badge_class = 'status-desiste'; $badge_text = 'Desistência Resp.'; }
                         ?>
-                        <tr>
+                        <tr data-cliente="<?= htmlspecialchars(trim((string)($pt['nome_cliente'] ?? ''))) ?>">
                             <td><span class="id-badge"><?= htmlspecialchars($pt['referencia_pt'] ?: 'S/ Ref') ?></span></td>
                             <td><i class="fa-regular fa-calendar" style="color:#bdc3c7;"></i> <?= $pt['data_inspecao'] ? date('d/m/Y', strtotime($pt['data_inspecao'])) : 'N/D' ?></td>
                             <td><strong style="color:#2c3e50;"><?= htmlspecialchars($pt['nome_cliente'] ?? 'Cliente Eliminado') ?></strong></td>
@@ -262,5 +263,6 @@ try {
             document.querySelector('#modalApagar input[type="password"]').focus();
         }
     </script>
+<?= agruparClienteJs() ?>
 </body>
 </html>

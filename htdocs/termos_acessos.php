@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abrir / fechar)
 
 if (file_exists('functions.php')) {
     require_once 'functions.php';
@@ -244,7 +245,7 @@ try {
             <?php if (empty($registos)): ?>
                 <div class="vazio"><i class="fa-solid fa-door-closed"></i><?= $pesquisa !== '' ? 'Nenhum registo encontrado para esta pesquisa.' : 'Ainda não há registos de instalação.' ?></div>
             <?php else: ?>
-            <table>
+            <table data-agrupar-cliente<?= !empty($_GET) && array_filter(array_intersect_key($_GET, array_flip(['q','pesquisa','cliente']))) ? ' data-agrupar-aberto' : '' ?>>
                 <thead>
                     <tr>
                         <th width="100">Nº</th>
@@ -258,7 +259,7 @@ try {
                 </thead>
                 <tbody>
                 <?php foreach ($registos as $r): ?>
-                    <tr>
+                    <tr data-cliente="<?= htmlspecialchars(trim((string)($r['cliente_nome'] ?? ''))) ?>">
                         <td data-label="Nº"><span class="ref-badge"><?= htmlspecialchars($r['referencia'] ?: ('#' . $r['id'])) ?></span></td>
                         <td data-label="Data"><?= !empty($r['data_instalacao']) ? date('d/m/Y', strtotime($r['data_instalacao'])) : '-' ?></td>
                         <td data-label="Cliente"><strong><?= htmlspecialchars($r['cliente_nome'] ?? '-') ?></strong></td>
@@ -323,5 +324,6 @@ try {
             document.addEventListener('click', function () { menu.classList.remove('aberto'); });
         })();
     </script>
+<?= agruparClienteJs() ?>
 </body>
 </html>

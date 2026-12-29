@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abrir / fechar)
 
 // Validação de sessão
 if (!isset($_SESSION['user_id'])) { 
@@ -185,7 +186,7 @@ try {
             <div class="header-actions">
                 <div class="search-box">
                     <i class="fa-solid fa-search"></i>
-                    <input type="text" id="searchBox" placeholder="Pesquisar relatórios..." onkeyup="pesquisar()">
+                    <input type="text" id="searchBox" data-pesquisa-lista placeholder="Pesquisar relatórios..." onkeyup="pesquisar()">
                 </div>
                 <a href="termos_knx_form.php" class="btn-novo"><i class="fa-solid fa-plus"></i> Novo Registo</a>
             </div>
@@ -193,7 +194,7 @@ try {
 
         <div class="table-container">
             <?php if (count($termos) > 0): ?>
-                <table>
+                <table data-agrupar-cliente<?= !empty($_GET) && array_filter(array_intersect_key($_GET, array_flip(['q','pesquisa','cliente']))) ? ' data-agrupar-aberto' : '' ?>>
                     <thead>
                         <tr>
                             <th>Ref. / Nº</th>
@@ -208,7 +209,7 @@ try {
                             $num_formatado = str_pad($t['numero_relatorio'], 5, "0", STR_PAD_LEFT);
                             $data_formatada = date('d/m/Y', strtotime($t['data_inspecao']));
                         ?>
-                            <tr>
+                            <tr data-cliente="<?= htmlspecialchars(trim((string)($t['cliente_nome'] ?? ''))) ?>">
                                 <td><span class="ref-badge">#<?= htmlspecialchars($num_formatado) ?></span></td>
                                 <td><strong><?= $data_formatada ?></strong></td>
                                 <td><?= htmlspecialchars($t['cliente_nome'] ?: 'Sem Cliente') ?></td>
@@ -252,5 +253,6 @@ try {
             }
         }
     </script>
+<?= agruparClienteJs() ?>
 </body>
 </html>

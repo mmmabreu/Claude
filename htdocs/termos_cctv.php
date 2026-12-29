@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abrir / fechar)
 
 // REGRA DE OURO: Funções centralizadas
 if (file_exists('functions.php')) { 
@@ -261,7 +262,7 @@ usort($dominios_a_cobrar, fn($a, $b) => $a['dom_dias'] <=> $b['dom_dias']);
 
         <div class="card">
             <div class="table-responsive">
-                <table>
+                <table data-agrupar-cliente<?= !empty($_GET) && array_filter(array_intersect_key($_GET, array_flip(['q','pesquisa','cliente']))) ? ' data-agrupar-aberto' : '' ?>>
                     <thead>
                         <tr>
                             <th width="120">ID / Referência</th>
@@ -278,7 +279,7 @@ usort($dominios_a_cobrar, fn($a, $b) => $a['dom_dias'] <=> $b['dom_dias']);
                             <tr><td colspan="7" class="text-center" style="padding: 40px; color: #7f8c8d;">Nenhum registo de CCTV encontrado.</td></tr>
                         <?php else: ?>
                             <?php foreach($instalacoes as $inst): ?>
-                            <tr>
+                            <tr data-cliente="<?= htmlspecialchars(trim((string)($inst['nome_cliente'] ?? ''))) ?>">
                                 <td data-label="Referência"><span class="id-badge"><?= htmlspecialchars($inst['referencia_termo'] ?: 'N/D') ?></span></td>
                                 <td data-label="Data"><i class="fa-regular fa-calendar" style="color:#bdc3c7;"></i> <?= date('d/m/Y', strtotime($inst['data_emissao'])) ?></td>
                                 <td data-label="Instalação"><strong style="color:#2c3e50;"><?= htmlspecialchars($inst['nome_obra'] ?? 'N/D') ?></strong>
@@ -347,5 +348,6 @@ usort($dominios_a_cobrar, fn($a, $b) => $a['dom_dias'] <=> $b['dom_dias']);
             if(e.target.classList.contains('modal')) { fecharModais(); } 
         };
     </script>
+<?= agruparClienteJs() ?>
 </body>
 </html>

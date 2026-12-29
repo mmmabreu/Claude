@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abrir / fechar)
 
 // REGRA DE OURO: Funções centralizadas
 if (file_exists('functions.php')) {
@@ -522,7 +523,7 @@ $tipos_pdf = [
                     <small style="color:#576574;">Listagem de vistorias técnicas registadas</small>
                 </div>
             </div>
-            <table>
+            <table data-agrupar-cliente<?= !empty($_GET) && array_filter(array_intersect_key($_GET, array_flip(['q','pesquisa','cliente']))) ? ' data-agrupar-aberto' : '' ?>>
                 <thead>
                     <tr>
                         <th width="150">Ref. Documento</th>
@@ -534,7 +535,7 @@ $tipos_pdf = [
                 </thead>
                 <tbody>
                     <?php foreach($vistorias_query as $v): ?>
-                    <tr>
+                    <tr data-cliente="<?= htmlspecialchars(trim((string)($v['nome_cliente'] ?? ''))) ?>">
                         <td data-label="Ref."><span class="id-badge-vistoria"><?= htmlspecialchars($v['referencia'] ?: 'N/D') ?></span></td>
                         <td data-label="Data"><span><i class="fa-regular fa-calendar-check" style="color:#bdc3c7;"></i> <?= date('d/m/Y', strtotime($v['data_vistoria'])) ?></span></td>
                         <td data-label="Obra"><strong><?= htmlspecialchars($v['nome_obra'] ?? '') ?></strong></td>
@@ -566,7 +567,7 @@ $tipos_pdf = [
                     <small style="color:#576574;">Listagem de vistorias de instalação registadas</small>
                 </div>
             </div>
-            <table>
+            <table data-agrupar-cliente<?= !empty($_GET) && array_filter(array_intersect_key($_GET, array_flip(['q','pesquisa','cliente']))) ? ' data-agrupar-aberto' : '' ?>>
                 <thead>
                     <tr>
                         <th width="110">Nº</th>
@@ -579,7 +580,7 @@ $tipos_pdf = [
                 </thead>
                 <tbody>
                     <?php foreach($vistorias_instalacao_query as $vi): ?>
-                    <tr>
+                    <tr data-cliente="<?= htmlspecialchars(trim((string)($vi['nome_cliente'] ?? ''))) ?>">
                         <td data-label="Nº"><span class="id-badge-vistoria id-badge-inst"><?= $vi['ref_mostrar'] !== '' ? htmlspecialchars($vi['ref_mostrar']) : '#' . (int)$vi['id'] ?></span></td>
                         <td data-label="Data"><span><i class="fa-regular fa-calendar-check" style="color:#bdc3c7;"></i> <?= date('d/m/Y', strtotime($vi['data_vistoria'])) ?></span></td>
                         <td data-label="Obra"><strong><?= htmlspecialchars($vi['nome_obra'] ?? 'Sem Obra Associada') ?></strong></td>
@@ -615,7 +616,7 @@ $tipos_pdf = [
                         <small style="color:#576574;"><?= count($termos_query) ?> documento(s) · por referência</small>
                     </div>
                 </div>
-                <table>
+                <table data-agrupar-cliente<?= !empty($_GET) && array_filter(array_intersect_key($_GET, array_flip(['q','pesquisa','cliente']))) ? ' data-agrupar-aberto' : '' ?>>
                     <thead>
                         <tr>
                             <th width="150">Ref. Documento</th>
@@ -628,7 +629,7 @@ $tipos_pdf = [
                     </thead>
                     <tbody>
                         <?php foreach($termos_query as $t): ?>
-                        <tr>
+                        <tr data-cliente="<?= htmlspecialchars(trim((string)($t['nome_cliente'] ?? ''))) ?>">
                             <td data-label="Ref."><span class="id-badge"><?= htmlspecialchars($t['referencia_termo'] ?: 'N/D') ?></span></td>
                             <td data-label="Data"><span><i class="fa-regular fa-calendar-check" style="color:#bdc3c7;"></i> <?= date('d/m/Y', strtotime($t['data_emissao'])) ?></span></td>
                             <td data-label="Obra"><strong><?= htmlspecialchars($t['nome_obra'] ?: 'Sem obra associada') ?></strong></td>
@@ -804,5 +805,6 @@ $tipos_pdf = [
             document.addEventListener('click', function () { menu.classList.remove('aberto'); });
         })();
     </script>
+<?= agruparClienteJs() ?>
 </body>
 </html>

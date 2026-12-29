@@ -6,6 +6,7 @@
 // =====================================================================
 session_start();
 require_once 'db.php';
+require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abrir / fechar)
 require_once 'functions.php';
 require_once 'termos_ited_comum.php';
 
@@ -152,19 +153,19 @@ $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
         <div class="page-header">
             <h1><i class="fa-solid fa-network-wired"></i> Termos ITED</h1>
             <div class="acoes-topo">
-                <input type="search" class="pesquisa" id="pesquisa" placeholder="Pesquisar obra, cliente, referência…" oninput="filtrar()">
+                <input type="search" class="pesquisa" id="pesquisa" data-pesquisa-lista placeholder="Pesquisar obra, cliente, referência…" oninput="filtrar()">
                 <a href="termo_ited_form.php" class="btn-novo"><i class="fa-solid fa-plus"></i> Novo termo ITED</a>
             </div>
         </div>
 
         <div class="card">
-            <table>
+            <table data-agrupar-cliente<?= !empty($_GET) && array_filter(array_intersect_key($_GET, array_flip(['q','pesquisa','cliente']))) ? ' data-agrupar-aberto' : '' ?>>
                 <thead><tr><th>Referência</th><th>Obra / Edifício</th><th>Cliente</th><th>Data</th><th>Pontos RJ45</th><th>Estado</th><th style="text-align:right;">Ações</th></tr></thead>
                 <tbody>
                 <?php if (!$termos): ?><tr><td colspan="7" class="vazio">Ainda não há termos ITED. Comece por <strong>Novo termo ITED</strong>.</td></tr><?php endif; ?>
                 <?php foreach ($termos as $t):
                     $pesq = mb_strtolower($t['referencia_obra'] . ' ' . $t['obra_nome'] . ' ' . $t['edificio'] . ' ' . $t['cliente_nome'] . ' ' . $t['morada'], 'UTF-8'); ?>
-                    <tr data-pesq="<?= $e($pesq) ?>">
+                    <tr data-pesq="<?= $e($pesq) ?>" data-cliente="<?= htmlspecialchars(trim((string)($t['cliente_nome'] ?? ''))) ?>">
                         <td data-label="Referência"><span class="ref"><?= $e($t['referencia_obra'] ?: '#' . $t['id']) ?></span></td>
                         <td><strong><?= $e($t['obra_nome'] ?: $t['edificio']) ?></strong><?php if ($t['obra_nome'] && $t['edificio'] && $t['edificio'] !== $t['obra_nome']): ?><div style="font-size:12px; color:#7f8c8d;"><?= $e($t['edificio']) ?></div><?php endif; ?></td>
                         <td data-label="Cliente"><?= $e($t['cliente_nome'] ?: '-') ?></td>
@@ -218,5 +219,6 @@ $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
             document.addEventListener('click', () => menu.classList.remove('aberto'));
         })();
     </script>
+<?= agruparClienteJs() ?>
 </body>
 </html>

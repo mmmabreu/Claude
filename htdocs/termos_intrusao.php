@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abrir / fechar)
 
 // REGRA DE OURO: Funções centralizadas
 if (file_exists('functions.php')) { 
@@ -190,7 +191,7 @@ $instalacoes = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         <div class="card">
             <div class="table-responsive">
-                <table>
+                <table data-agrupar-cliente<?= !empty($_GET) && array_filter(array_intersect_key($_GET, array_flip(['q','pesquisa','cliente']))) ? ' data-agrupar-aberto' : '' ?>>
                     <thead>
                         <tr>
                             <th width="120">ID / Referência</th>
@@ -206,7 +207,7 @@ $instalacoes = $stmt->fetchAll(PDO::FETCH_ASSOC);
                             <tr><td colspan="6" class="text-center" style="padding: 40px; color: #7f8c8d;">Nenhum registo de intrusão encontrado.</td></tr>
                         <?php else: ?>
                             <?php foreach($instalacoes as $inst): ?>
-                            <tr>
+                            <tr data-cliente="<?= htmlspecialchars(trim((string)($inst['nome_cliente'] ?? ''))) ?>">
                                 <td><span class="id-badge"><?= htmlspecialchars($inst['referencia_termo'] ?: 'N/D') ?></span></td>
                                 <td><i class="fa-regular fa-calendar" style="color:#bdc3c7;"></i> <?= date('d/m/Y', strtotime($inst['data_emissao'])) ?></td>
                                 <td><strong style="color:#2c3e50;"><?= htmlspecialchars($inst['nome_obra'] ?? 'N/D') ?></strong></td>
@@ -281,5 +282,6 @@ $instalacoes = $stmt->fetchAll(PDO::FETCH_ASSOC);
             if(e.target.classList.contains('modal')) { fecharModais(); } 
         }
     </script>
+<?= agruparClienteJs() ?>
 </body>
 </html>

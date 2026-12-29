@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abrir / fechar)
 
 // REGRA DE OURO: Funções centralizadas
 if (file_exists('functions.php')) { 
@@ -370,13 +371,13 @@ function getCorValidade($data_limite) {
         </div>
 
         <?php if(!empty($termos_por_cliente)): foreach($termos_por_cliente as $nome_cliente => $d): ?>
-            <div class="card-obra">
-                <div class="obra-head">
+            <div class="card-obra" data-grupo-cliente="<?= htmlspecialchars($nome_cliente) ?>">
+                <div class="obra-head" data-grupo-cab>
                     <div>
-                        <strong style="font-size:16px; color:#b32a2a;"><i class="fa-solid fa-user-tie"></i> <?= htmlspecialchars($nome_cliente) ?></strong><br>
+                        <strong style="font-size:16px; color:#b32a2a;"><i class="fa-solid fa-user-tie"></i> <?= htmlspecialchars($nome_cliente) ?></strong> <span class="grp-n"><?= count($d['termos']) ?> registo<?= count($d['termos']) === 1 ? '' : 's' ?></span><br>
                     </div>
                 </div>
-                <table>
+                <div data-grupo-corpo><table>
                     <thead>
                         <tr>
                             <th width="180">Obra Associada</th>
@@ -434,7 +435,7 @@ function getCorValidade($data_limite) {
                         </tr>
                         <?php endforeach; ?>
                     </tbody>
-                </table>
+                </table></div>
             </div>
         <?php endforeach; else: ?>
             <div style="text-align:center; padding:50px; background:#fff; border-radius:12px; border:1px solid #ddd;">
@@ -590,5 +591,6 @@ function getCorValidade($data_limite) {
             if(e.target.classList.contains('modal')) fecharModais(); 
         }
     </script>
+<?= agruparClienteJs() ?>
 </body>
 </html>

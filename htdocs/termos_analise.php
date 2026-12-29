@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abrir / fechar)
 
 if (!isset($_SESSION['user_id'])) { header("Location: index.php"); exit; }
 
@@ -86,7 +87,7 @@ $termos = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
         </div>
 
         <div class="card">
-            <table>
+            <table data-agrupar-cliente<?= !empty($_GET) && array_filter(array_intersect_key($_GET, array_flip(['q','pesquisa','cliente']))) ? ' data-agrupar-aberto' : '' ?>>
                 <thead>
                     <tr>
                         <th>Data</th>
@@ -101,7 +102,7 @@ $termos = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
                         <tr><td colspan="5" style="text-align: center; padding: 30px; color:#7f8c8d;">Nenhum relatório encontrado.</td></tr>
                     <?php else: ?>
                         <?php foreach($termos as $t): ?>
-                        <tr>
+                        <tr data-cliente="<?= htmlspecialchars(trim((string)($t['nome_cliente'] ?? ''))) ?>">
                             <td><?= date('d/m/Y', strtotime($t['data_vistoria'])) ?></td>
                             <td>
                                 <strong><?= htmlspecialchars($t['nome_obra'] ?: 'Obra não definida (Erro ID:0)') ?></strong><br>
@@ -125,5 +126,6 @@ $termos = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
             </table>
         </div>
     </div>
+<?= agruparClienteJs() ?>
 </body>
 </html>
