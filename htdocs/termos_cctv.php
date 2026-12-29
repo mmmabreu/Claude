@@ -93,8 +93,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['btn_confirmar_apagar']
     } 
 }
 
+// FAILSAFE: colunas da manutenção anual do domínio (DynDNS)
+try {
+    $pdo->exec("ALTER TABLE termos_cctv ADD COLUMN IF NOT EXISTS dominio_cobrar TINYINT(1) NOT NULL DEFAULT 0");
+    $pdo->exec("ALTER TABLE termos_cctv ADD COLUMN IF NOT EXISTS dominio_valor DECIMAL(10,2) NULL");
+    $pdo->exec("ALTER TABLE termos_cctv ADD COLUMN IF NOT EXISTS dominio_inicio DATE NULL");
+} catch(Exception $e) { error_log('termos_cctv.php (domínio): ' . $e->getMessage()); }
+
 // --- QUERY PRINCIPAL ---
-$sql = "SELECT t.id, t.referencia_termo, t.data_emissao, t.nome_obra, t.marca_gravador, t.modelo_gravador, t.camaras_json, c.nome as nome_cliente
+$sql = "SELECT t.id, t.referencia_termo, t.data_emissao, t.nome_obra, t.marca_gravador, t.modelo_gravador, t.camaras_json,
+               t.dominio_cobrar, t.dominio_valor, t.dominio_inicio, c.nome as nome_cliente
         FROM termos_cctv t
         LEFT JOIN clientes c ON t.id_cliente = c.id
         ORDER BY t.data_emissao DESC, t.id DESC";
@@ -112,14 +120,28 @@ foreach ($instalacoes as &$inst_c) {
         }
     }
     $inst_c['n_camaras'] = $n;
+
+    // Domínio cobrado: próxima cobrança anual (primeiro aniversário a partir de hoje) e dias que faltam
+    $inst_c['dom_prox'] = null; $inst_c['dom_dias'] = null;
+    if ((int)$inst_c['dominio_cobrar'] === 1 && $inst_c['dominio_inicio'] && ($d = DateTime::createFromFormat('Y-m-d', substr($inst_c['dominio_inicio'], 0, 10)))) {
+        $hoje = new DateTime('today');
+        while ($d < $hoje) $d->modify('+1 year');
+        $inst_c['dom_prox'] = $d->format('Y-m-d');
+        $inst_c['dom_dias'] = (int)$hoje->diff($d)->days;
+    }
 }
 unset($inst_c);
+$dominios_a_cobrar = array_values(array_filter($instalacoes, fn($i) => $i['dom_dias'] !== null && $i['dom_dias'] <= 30));
+usort($dominios_a_cobrar, fn($a, $b) => $a['dom_dias'] <=> $b['dom_dias']);
 
 ?>
 <!DOCTYPE html>
 <html lang="pt-PT">
 <head>
     <meta charset="UTF-8">
+    <!-- REGRA DE OURO 8: ícone MAB no separador -->
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <title>Videovigilância CCTV - MAB</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -159,6 +181,11 @@ unset($inst_c);
         .btn-del { color: #e74c3c; background: #fdeded; }
         .btn-del:hover { background: #fadbd8; color: #c0392b; }
         
+        .dom-badge { display: inline-block; margin-top: 4px; font-size: 11px; font-weight: 600; color: #576574; background: #f4f6f8; border: 1px solid #e1e5ea; border-radius: 10px; padding: 2px 8px; }
+        .dom-badge.breve { color: #b9770e; background: #fef5e7; border-color: #f8d9a8; }
+        .dom-aviso { background: #fef5e7; border: 1px solid #f8d9a8; color: #7e5109; border-radius: 10px; padding: 14px 18px; margin-bottom: 20px; font-size: 14px; }
+        .dom-aviso ul { margin: 8px 0 0; padding-left: 20px; }
+        .dom-aviso a { color: #7e5109; }
         .id-badge { font-weight: 700; color: #34495e; background: #eaeff5; padding: 4px 8px; border-radius: 6px; border: 1px solid #d4deea; font-size: 12px; }
 
         .alert { padding: 15px; border-radius: 8px; margin-bottom: 20px; text-align: center; font-weight: 600; }
@@ -218,6 +245,20 @@ unset($inst_c);
             <a href="termo_cctv_form.php" class="btn-primary"><i class="fa-solid fa-plus-circle"></i> Novo Registo de CCTV</a>
         </div>
 
+        <?php if ($dominios_a_cobrar): ?>
+            <div class="dom-aviso">
+                <strong><i class="fa-solid fa-globe"></i> Domínios a cobrar nos próximos 30 dias (<?= count($dominios_a_cobrar) ?>)</strong>
+                <ul>
+                    <?php foreach ($dominios_a_cobrar as $dc): ?>
+                        <li><a href="termo_cctv_form.php?id=<?= (int)$dc['id'] ?>"><?= htmlspecialchars($dc['referencia_termo'] ?: 'N/D') ?></a> —
+                            <?= htmlspecialchars($dc['nome_cliente'] ?? 'N/D') ?> (<?= htmlspecialchars($dc['nome_obra'] ?? '') ?>):
+                            <strong><?= number_format((float)$dc['dominio_valor'], 2, ',', ' ') ?> €</strong> em <?= date('d/m/Y', strtotime($dc['dom_prox'])) ?>
+                            <?= $dc['dom_dias'] === 0 ? '(hoje)' : '(daqui a ' . (int)$dc['dom_dias'] . ' dia' . ($dc['dom_dias'] == 1 ? '' : 's') . ')' ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+        <?php endif; ?>
+
         <div class="card">
             <div class="table-responsive">
                 <table>
@@ -240,7 +281,8 @@ unset($inst_c);
                             <tr>
                                 <td data-label="Referência"><span class="id-badge"><?= htmlspecialchars($inst['referencia_termo'] ?: 'N/D') ?></span></td>
                                 <td data-label="Data"><i class="fa-regular fa-calendar" style="color:#bdc3c7;"></i> <?= date('d/m/Y', strtotime($inst['data_emissao'])) ?></td>
-                                <td data-label="Obra"><strong style="color:#2c3e50;"><?= htmlspecialchars($inst['nome_obra'] ?? 'N/D') ?></strong></td>
+                                <td data-label="Obra"><strong style="color:#2c3e50;"><?= htmlspecialchars($inst['nome_obra'] ?? 'N/D') ?></strong>
+                                    <?php if ($inst['dom_prox']): ?><br><span class="dom-badge <?= $inst['dom_dias'] <= 30 ? 'breve' : '' ?>" title="Manutenção anual do domínio"><i class="fa-solid fa-globe"></i> Domínio <?= number_format((float)$inst['dominio_valor'], 2, ',', ' ') ?> €/ano · <?= date('d/m/Y', strtotime($inst['dom_prox'])) ?></span><?php endif; ?></td>
                                 <td data-label="Cliente" style="color:#576574;"><?= htmlspecialchars($inst['nome_cliente'] ?? 'N/D') ?></td>
                                 <td data-label="Gravador"><?= htmlspecialchars(trim(($inst['marca_gravador'] ?? '') . ' ' . ($inst['modelo_gravador'] ?? '')) ?: '-') ?></td>
                                 <td data-label="Câmaras" class="text-center"><?= (int)$inst['n_camaras'] ?></td>
