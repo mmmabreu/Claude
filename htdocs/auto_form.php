@@ -144,10 +144,17 @@ try {
         } catch (Exception $e) { return null; }
 
         $tem_comercial = false;
+        $tem_interno = false;
         foreach ($todas as $l) {
-            if (($l['tipo_linha'] ?? 'Interno') === 'Comercial' && trim((string)$l['designacao']) !== '') { $tem_comercial = true; break; }
+            if (trim((string)$l['designacao']) === '') continue;
+            if (($l['tipo_linha'] ?? 'Interno') === 'Comercial') $tem_comercial = true; else $tem_interno = true;
         }
         $tipo = $tipo_forcado ?: ($tem_comercial ? 'Comercial' : 'Interno');
+        // O tipo escolhido não tem linhas neste orçamento (ex.: «Resumo Comercial» num orçamento só com Detalhe Interno):
+        // usa o outro, em vez de deixar os Trabalhos Adjudicados vazios
+        $tipo_trocado = false;
+        if ($tipo === 'Comercial' && !$tem_comercial && $tem_interno) { $tipo = 'Interno'; $tipo_trocado = true; }
+        elseif ($tipo === 'Interno' && !$tem_interno && $tem_comercial) { $tipo = 'Comercial'; $tipo_trocado = true; }
 
         $linhas = [];
         $total = 0;
@@ -166,6 +173,7 @@ try {
             'numero' => (string)$orc['numero_orcamento'],
             'id' => (int)$orc['id'],
             'tipo' => $tipo,
+            'tipo_trocado' => $tipo_trocado,
             'total_linhas' => round($total, 2),
             'total_gravado' => isset($orc['valor_total_liquido']) ? (float)$orc['valor_total_liquido'] : null,
             // Total a mostrar: o que está gravado no orçamento (o que o cliente recebeu); se não houver, a soma das linhas
@@ -176,7 +184,7 @@ try {
 
     // ORÇAMENTOS COMPLEMENTARES adjudicados da obra que ainda não entraram em nenhum auto.
     // Cada um devolve as suas linhas (Comercial se existirem, senão Interno) para entrarem nos Suplementares.
-    function complementaresPendentes($pdo, $id_obra, $id_orc_origem) {
+    function complementaresPendentes($pdo, $id_obra, $id_orc_origem, $tipo_pref = null) {
         if (empty($id_obra) || empty($id_orc_origem)) return [];
         try {
             $st = $pdo->prepare("SELECT * FROM orcamentos WHERE id_orcamento_pai = ? AND estado = 'Adjudicado' ORDER BY id ASC");
@@ -193,9 +201,15 @@ try {
             $st = $pdo->prepare("SELECT * FROM orcamento_itens WHERE orcamento_id = ? ORDER BY id ASC");
             $st->execute([$c['id']]);
             $todas = array_values(array_filter($st->fetchAll(PDO::FETCH_ASSOC), fn($l) => empty($l['excluida'])));   // linhas excluídas não entram no auto
-            $tem_com = false;
-            foreach ($todas as $l) if (($l['tipo_linha'] ?? 'Interno') === 'Comercial' && trim((string)$l['designacao']) !== '') { $tem_com = true; break; }
-            $tipo = $tem_com ? 'Comercial' : 'Interno';
+            $tem_com = false; $tem_int = false;
+            foreach ($todas as $l) {
+                if (trim((string)$l['designacao']) === '') continue;
+                if (($l['tipo_linha'] ?? 'Interno') === 'Comercial') $tem_com = true; else $tem_int = true;
+            }
+            // O mesmo tipo de linhas do orçamento principal, se o complementar o tiver
+            if ($tipo_pref === 'Comercial' && $tem_com) $tipo = 'Comercial';
+            elseif ($tipo_pref === 'Interno' && $tem_int) $tipo = 'Interno';
+            else $tipo = $tem_com ? 'Comercial' : 'Interno';
             $linhas = []; $total = 0;
             foreach ($todas as $l) {
                 if (($l['tipo_linha'] ?? 'Interno') !== $tipo) continue;
@@ -548,6 +562,10 @@ try {
                 // (as mesmas linhas que o orçamento usa para o seu total)
                 $tipo_import = in_array($_GET['tipo_import'] ?? '', ['Comercial', 'Interno']) ? $_GET['tipo_import'] : null;
                 $orc_import = orcamentoDaObra($pdo, $val_id_obra, $tipo_import);
+                if ($orc_import && $orc_import['tipo_trocado'] && empty($mensagem)) {
+                    $mensagem = "O orçamento " . $orc_import['numero'] . " não tem linhas de «" . ($tipo_import === 'Comercial' ? 'Resumo Comercial' : 'Detalhe Interno') . "»: foram importadas as do «" . ($orc_import['tipo'] === 'Comercial' ? 'Resumo Comercial' : 'Detalhe Interno') . "».";
+                    $tipo_mensagem = "sucesso";
+                }
                 if ($orc_import) {
                     foreach ($orc_import['linhas'] as $it) {
                         $itens_render_adj[] = [
@@ -569,7 +587,7 @@ try {
     $orc_obra = orcamentoDaObra($pdo, $val_id_obra);
 
     // Orçamentos complementares adjudicados ainda não incluídos nos autos desta obra
-    $comp_pendentes = ($orc_obra && $pode_editar_suplementares) ? complementaresPendentes($pdo, $val_id_obra, $orc_obra['id']) : [];
+    $comp_pendentes = ($orc_obra && $pode_editar_suplementares) ? complementaresPendentes($pdo, $val_id_obra, $orc_obra['id'], $orc_import['tipo'] ?? null) : [];
 
     // Guardar as descrições e quantidades anteriores originais das linhas mostradas (para validar na gravação)
     $chave_form_render = $modo_editar ? 'e' . $id : 'n' . (int)$val_id_obra;
