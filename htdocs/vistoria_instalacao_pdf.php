@@ -69,6 +69,7 @@ if ($referencia === '') $referencia = (string)$vistoria['id'];
 function pt($texto) {
     return mb_convert_encoding((string)($texto ?? ''), 'windows-1252', 'UTF-8');
 }
+require_once 'fotos_pdf_comum.php';   // fotografias no PDF
 
 function labelReferenciaPiso($ref, $pisos) {
     if ($ref === null || $ref === '') return '-';
@@ -213,6 +214,19 @@ if (!empty($observacoes)) {
     foreach ($observacoes as $obs) {
         $pdf->MultiCell(0, 5, pt('• ' . ($obs['descricao'] ?? '')), 0);
         $pdf->Ln(1);
+    }
+}
+
+// FOTOGRAFIAS tiradas no local (3 por linha, até 80 mm de altura)
+$fotos_v = json_decode((string)($vistoria['fotos'] ?? ''), true);
+if (is_array($fotos_v)) {
+    $lista_fotos = [];
+    foreach ($fotos_v as $f) { $f = basename((string)$f); if ($f !== '') $lista_fotos[] = 'imagens/' . $f; }
+    if ($lista_fotos) {
+        if ($pdf->GetY() > 230) $pdf->AddPage();
+        $pdf->DrawBoxTitle('FOTOGRAFIAS');
+        $pdf->Ln(2);
+        desenharFotos($pdf, $lista_fotos, 3, 80);
     }
 }
 

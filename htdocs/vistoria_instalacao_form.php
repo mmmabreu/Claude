@@ -13,6 +13,12 @@ if (file_exists('functions.php')) {
 } else {
     function registrarLog($pdo, $acao, $modulo) { return true; }
 }
+if (!function_exists('gerar_csrf_token')) {
+    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
+    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
+}
+// Fotografias: as mesmas funções dos serviços (erros de envio, lista JSON, arquivo das fotos retiradas)
+require_once 'servicos_comum.php';
 
 $perfil_user = $_SESSION['perfil'] ?? '';
 $is_admin = in_array($perfil_user, ['admin', 'administrativo']);
@@ -68,6 +74,31 @@ try {
                     WHERE (vi.referencia IS NULL OR vi.referencia = '') AND o.referencia_obra IS NOT NULL AND o.referencia_obra <> ''");
     }
 } catch (Exception $e) { /* não bloqueia a página */ }
+// Auto-migração: fotografias tiradas no local (lista JSON de ficheiros em imagens/)
+try {
+    if (!$pdo->query("SHOW COLUMNS FROM vistorias_instalacao LIKE 'fotos'")->fetch()) {
+        $pdo->exec("ALTER TABLE vistorias_instalacao ADD COLUMN fotos TEXT NULL");
+    }
+} catch (Exception $e) { error_log('vistoria_instalacao_form.php (fotos): ' . $e->getMessage()); }
+
+// NUNCA PERDER DADOS: antes de alterar, cópia da vistoria (com pisos, alterações e observações)
+function vistoriaArquivar($pdo, $id) {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS vistorias_instalacao_arquivo (
+        id INT AUTO_INCREMENT PRIMARY KEY, id_vistoria INT NOT NULL, dados_json LONGTEXT NOT NULL, filhos_json LONGTEXT NULL,
+        arquivado_por INT NULL, arquivado_em DATETIME NOT NULL, INDEX (id_vistoria)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $st = $pdo->prepare("SELECT * FROM vistorias_instalacao WHERE id = ?"); $st->execute([$id]);
+    $v = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$v) return;
+    $filhos = [];
+    foreach (['vistorias_instalacao_pisos', 'vistorias_instalacao_alteracoes', 'vistorias_instalacao_observacoes'] as $t) {
+        $sf = $pdo->prepare("SELECT * FROM `$t` WHERE id_vistoria = ? ORDER BY id ASC"); $sf->execute([$id]);
+        $filhos[$t] = $sf->fetchAll(PDO::FETCH_ASSOC);
+    }
+    $jf = JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
+    $pdo->prepare("INSERT INTO vistorias_instalacao_arquivo (id_vistoria, dados_json, filhos_json, arquivado_por, arquivado_em) VALUES (?, ?, ?, ?, NOW())")
+        ->execute([$id, json_encode($v, $jf), json_encode($filhos, $jf), (int)($_SESSION['user_id'] ?? 0)]);
+}
 
 // Listas uniformizadas para os campos do formulário
 $tipos_cabo = ['H07V', 'FVV', 'XV', 'RZ-1', 'SZ1', 'XAV'];
@@ -81,6 +112,8 @@ $modo_editar = !empty($id_vistoria);
 
 $erro_msg = '';
 $msg_style = '';
+$avisos_fotos = [];
+$fotos_db = [];
 $vistoria_db = [];
 $pisos_db = [];
 $alteracoes_db = [];
@@ -99,6 +132,8 @@ if ($modo_editar) {
         header("Location: termos_eletrico.php");
         exit;
     }
+
+    $fotos_db = servicosFotos($vistoria_db);
 
     $stmt_p = $pdo->prepare("SELECT * FROM vistorias_instalacao_pisos WHERE id_vistoria = ? ORDER BY numero_piso ASC, id ASC");
     $stmt_p->execute([$id_vistoria]);
@@ -134,9 +169,59 @@ if ($modo_editar) {
     $titulo_pagina = "Nova Vistoria de Instalação";
 }
 
+if (isset($_GET['editado']) && $erro_msg === '') { $erro_msg = "Vistoria guardada com sucesso."; $msg_style = "alert-ok"; }
+$avisos_fotos_ver = $_SESSION['avisos_fotos_vistoria'] ?? [];
+unset($_SESSION['avisos_fotos_vistoria']);
+
+// O pedido foi maior do que o servidor aceita (normalmente: demasiadas fotografias grandes de uma vez):
+// o PHP descarta tudo e o $_POST chega vazio.
+$post_grande_demais = ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0);
+if ($post_grande_demais) {
+    $erro_msg = "Nada foi gravado: as fotografias, todas juntas, excedem o máximo que o servidor aceita (" . ini_get('post_max_size') . "). Grave com menos fotografias de cada vez.";
+    $msg_style = "alert-erro";
+}
+
 // --- PROCESSAR GRAVAÇÃO (POST) ---
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$post_grande_demais) {
+    $novas_fotos = [];
     try {
+        // REGRA DE OURO 7: token CSRF
+        if (!validar_csrf_token($_POST['csrf_token'] ?? '')) throw new Exception("a sessão expirou ou o pedido não é válido. Atualize a página e grave de novo.");
+        $id_post_arq = filter_input(INPUT_POST, 'id_vistoria_post', FILTER_VALIDATE_INT);
+        if ($id_post_arq) vistoriaArquivar($pdo, $id_post_arq);   // fora da transação (CREATE TABLE)
+
+        // FOTOGRAFIAS: só se retiram fotos desta vistoria (o nome vem do browser: nunca se usa um caminho)
+        $fotos_atuais = [];
+        if ($id_post_arq) {
+            $st_f = $pdo->prepare("SELECT fotos FROM vistorias_instalacao WHERE id = ?"); $st_f->execute([$id_post_arq]);
+            $fotos_atuais = servicosFotos(['fotos' => $st_f->fetchColumn()]);
+        }
+        $fotos_retiradas = [];
+        $pedidas = json_decode($_POST['fotos_remover'] ?? '[]', true);
+        if (is_array($pedidas)) {
+            foreach ($pedidas as $rf) { $rf = basename((string)$rf); if (in_array($rf, $fotos_atuais, true)) $fotos_retiradas[] = $rf; }
+            $fotos_atuais = array_values(array_diff($fotos_atuais, $fotos_retiradas));
+        }
+        if (!empty($_FILES['fotos']['name']) && is_array($_FILES['fotos']['name'])) {
+            $dir = __DIR__ . '/imagens/';
+            if (!is_dir($dir)) @mkdir($dir, 0755, true);
+            foreach ($_FILES['fotos']['name'] as $k => $nome_f) {
+                $erro_up = $_FILES['fotos']['error'][$k] ?? UPLOAD_ERR_NO_FILE;
+                if ($erro_up !== UPLOAD_ERR_OK) { if ($msg = servicosErroUpload($erro_up, $nome_f)) $avisos_fotos[] = $msg; continue; }
+                $tmp = $_FILES['fotos']['tmp_name'][$k];
+                $ext = strtolower(pathinfo($nome_f, PATHINFO_EXTENSION));
+                if ($ext === 'jpeg') $ext = 'jpg';
+                if (!in_array($ext, ['jpg', 'png', 'webp'], true) || !@getimagesize($tmp)) {
+                    $avisos_fotos[] = "\"" . basename($nome_f) . "\" não é uma imagem aceite (JPG, PNG ou WEBP).";
+                    continue;
+                }
+                $novo = 'vistoria_' . bin2hex(random_bytes(8)) . '.' . $ext;
+                if (move_uploaded_file($tmp, $dir . $novo)) $novas_fotos[] = $novo;
+                else $avisos_fotos[] = "\"" . basename($nome_f) . "\" não pôde ser guardada no servidor.";
+            }
+        }
+        $fotos_json = json_encode(array_values(array_merge($fotos_atuais, $novas_fotos)));
+
         $pdo->beginTransaction();
 
         $id_cliente = $_POST['id_cliente'];
@@ -227,8 +312,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             registrarLog($pdo, "Criou Nova Vistoria de Instalação Nº $referencia_obra (ID: $id_vistoria_final)", "Termos Elétricos");
         }
 
-        // Guardar o número partilhado na vistoria
-        $pdo->prepare("UPDATE vistorias_instalacao SET referencia = ? WHERE id = ?")->execute([$referencia_obra, $id_vistoria_final]);
+        // Guardar o número partilhado e as fotografias na vistoria
+        $pdo->prepare("UPDATE vistorias_instalacao SET referencia = ?, fotos = ? WHERE id = ?")->execute([$referencia_obra, $fotos_json, $id_vistoria_final]);
 
         // GRAVAR OS VÁRIOS PISOS
         if (!empty($_POST['pisos']) && is_array($_POST['pisos'])) {
@@ -301,10 +386,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
 
         $pdo->commit();
-        header("Location: termos_eletrico.php?sucesso=1");
+        // Só depois de gravado: as fotos retiradas passam para o arquivo (imagens/arquivo/)
+        foreach ($fotos_retiradas as $fr) servicosArquivarFoto($fr);
+        if ($avisos_fotos) $_SESSION['avisos_fotos_vistoria'] = $avisos_fotos;
+        // Depois de gravar: voltar à lista ou continuar na vistoria (com fotos que falharam, fica na vistoria)
+        if (($_POST['redirect_action'] ?? 'voltar') === 'continuar' || $avisos_fotos) {
+            header("Location: vistoria_instalacao_form.php?id=" . (int)$id_vistoria_final . "&editado=1");
+        } else {
+            header("Location: termos_eletrico.php?sucesso=1");
+        }
         exit;
     } catch (Exception $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
+        foreach ($novas_fotos as $nf) servicosArquivarFoto($nf);   // não ficam fotos soltas de uma gravação falhada
         $erro_msg = "Erro ao guardar: " . $e->getMessage();
         $msg_style = "alert-erro";
         // Preservar dados preenchidos em caso de erro
@@ -312,6 +406,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $pisos_db = $_POST['pisos'] ?? [];
         $alteracoes_db = $_POST['alteracoes'] ?? [];
         $observacoes_db = $_POST['observacoes'] ?? [];
+        // (as fotografias mostradas continuam a ser as já gravadas: $fotos_db foi lido antes)
     }
 }
 
@@ -344,6 +439,9 @@ for ($i = 0; $i < (int)$val_numero_pisos; $i++) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars($titulo_pagina) ?> - Gestão MAB</title>
+    <!-- REGRA DE OURO 8: ícone MAB no separador -->
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         body { font-family: system-ui, sans-serif; background: #f7f9fc; margin: 0; color: #333; font-size: 13px; padding-bottom: 100px; }
@@ -361,7 +459,33 @@ for ($i = 0; $i < (int)$val_numero_pisos; $i++) {
         .user-btn:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
         .user-avatar { background: #e74c3c; color: #fff; width: 28px; height: 28px; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-size: 13px; }
         .dropdown-content { display: none; position: absolute; right: 0; top: 100%; background: #fff; min-width: 180px; box-shadow: 0 12px 30px rgba(0,0,0,0.1); border-radius: 10px; border: 1px solid #e8ecf1; overflow: hidden; margin-top: 6px; z-index: 200; }
-        .user-menu:hover .dropdown-content, .user-menu.aberto .dropdown-content { display: block; }
+        .user-menu.aberto .dropdown-content { display: block; }
+        @media (hover: hover) { .user-menu:hover .dropdown-content { display: block; } }
+        .alert-ok { color: #1e8449; background: #e9f7ef; border: 1px solid #c8e6c9; }
+        /* Fotografias */
+        .fotos-botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .btn-foto { border: 2px dashed #dcdde1; border-radius: 10px; padding: 16px 10px; text-align: center; background: #f8f9fa; cursor: pointer; transition: 0.2s; font-weight: 700; color: #2c3e50; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 14px; margin: 0; }
+        .btn-foto i { font-size: 26px; color: #e67e22; }
+        .btn-foto small { font-weight: 400; color: #7f8c8d; font-size: 11px; }
+        .btn-foto:hover { border-color: #e67e22; background: #fef5ec; }
+        .fotos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 12px; margin-top: 15px; }
+        .foto-item { position: relative; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 5px rgba(0,0,0,0.1); aspect-ratio: 1; background: #eee; }
+        .foto-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .foto-item a { display: block; height: 100%; }
+        .foto-item .por-guardar { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(0,0,0,0.55); color: #fff; font-size: 10px; text-align: center; padding: 2px; }
+        .btn-rm-foto { position: absolute; top: 5px; right: 5px; background: rgba(231, 76, 60, 0.92); color: white; border: none; border-radius: 50%; width: 26px; height: 26px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+        .fotos-info { font-size: 12px; color: #7f8c8d; margin-top: 8px; }
+        /* Janela ao gravar */
+        .modal-g { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 1001; justify-content: center; align-items: center; padding: 20px; }
+        .modal-g.show { display: flex; }
+        .modal-g .caixa { background: #fff; padding: 28px; border-radius: 12px; width: 100%; max-width: 400px; text-align: center; }
+        .modal-g h3 { margin: 0 0 8px; color: #2c3e50; }
+        .modal-g p { color: #576574; margin: 0 0 18px; }
+        .modal-g .botoes { display: flex; flex-direction: column; gap: 10px; }
+        .modal-g .botoes button { padding: 14px; border-radius: 8px; border: none; font-weight: 700; font-size: 14px; cursor: pointer; font-family: inherit; }
+        .modal-g .b-voltar { background: #f1f2f6; color: #576574; }
+        .modal-g .b-continuar { background: #e67e22; color: #fff; }
+        .modal-g .b-cancelar { background: none !important; color: #95a5a6; font-weight: 600 !important; padding: 6px !important; }
         .dropdown-content a { color: #576574; padding: 12px 20px; text-decoration: none; display: block; font-size: 14px; }
         .dropdown-content a:hover { background: #f4f6f8; color: #2c3e50; }
 
@@ -476,7 +600,10 @@ for ($i = 0; $i < (int)$val_numero_pisos; $i++) {
 
     <div class="container">
         <?php if ($erro_msg): ?>
-            <div class="alert <?= $msg_style ?>"><i class="fa-solid fa-circle-exclamation"></i> <?= htmlspecialchars($erro_msg) ?></div>
+            <div class="alert <?= htmlspecialchars($msg_style) ?>"><i class="fa-solid <?= $msg_style === 'alert-ok' || $msg_style === 'alert-sucesso' ? 'fa-circle-check' : 'fa-circle-exclamation' ?>"></i> <?= htmlspecialchars($erro_msg) ?></div>
+        <?php endif; ?>
+        <?php if ($avisos_fotos_ver): ?>
+            <div class="alert alert-erro"><i class="fa-solid fa-triangle-exclamation"></i> A vistoria foi gravada, mas algumas fotografias não:<br><?= implode('<br>', array_map(fn($a) => htmlspecialchars($a, ENT_QUOTES, 'UTF-8'), $avisos_fotos_ver)) ?></div>
         <?php endif; ?>
 
         <div class="page-header">
@@ -509,7 +636,10 @@ for ($i = 0; $i < (int)$val_numero_pisos; $i++) {
         <?php endif; ?>
         <p class="ref-nota"><i class="fa-solid fa-link"></i> O número é o da obra — o mesmo da visita, do orçamento e dos termos.</p>
 
-        <form method="POST" id="formVistoriaInstalacao" onsubmit="return validarSubmissao()">
+        <form method="POST" id="formVistoriaInstalacao" enctype="multipart/form-data" onsubmit="return validarSubmissao()">
+            <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
+            <input type="hidden" name="redirect_action" id="redirect_action" value="voltar">
+            <input type="hidden" name="fotos_remover" id="fotos_remover" value="[]">
 
             <?php if ($modo_editar): ?>
                 <input type="hidden" name="id_vistoria_post" value="<?= $id_vistoria ?>">
@@ -797,13 +927,128 @@ for ($i = 0; $i < (int)$val_numero_pisos; $i++) {
                 <button type="button" class="btn-add-linha" onclick="adicionarLinhaObservacao()"><i class="fa-solid fa-plus"></i> Adicionar Observação</button>
             </div>
 
+            <!-- FOTOGRAFIAS tiradas no local -->
+            <div class="card">
+                <h2><i class="fa-solid fa-camera"></i> 6. Fotografias</h2>
+                <div class="fotos-botoes">
+                    <label class="btn-foto" for="foto_camara"><i class="fa-solid fa-camera"></i> Tirar fotografia<small>Abre a câmara</small></label>
+                    <label class="btn-foto" for="foto_anexar"><i class="fa-solid fa-images"></i> Anexar fotografias<small>Galeria ou ficheiros (várias de uma vez)</small></label>
+                </div>
+                <!-- Os dois botões juntam as fotografias neste campo (é o que é enviado) -->
+                <input type="file" id="foto_camara" accept="image/*" capture="environment" style="display:none;" onchange="juntarFotos(this)">
+                <input type="file" id="foto_anexar" accept="image/*" multiple style="display:none;" onchange="juntarFotos(this)">
+                <input type="file" name="fotos[]" id="input_fotos" multiple accept="image/*" style="display:none;">
+                <div class="fotos-grid" id="galeria_fotos">
+                    <?php foreach ($fotos_db as $f): $fid = 'foto_' . md5($f); ?>
+                        <div class="foto-item" id="<?= $fid ?>">
+                            <a href="imagens/<?= rawurlencode($f) ?>" target="_blank" title="Ver em tamanho real"><img src="imagens/<?= rawurlencode($f) ?>" loading="lazy" alt="Fotografia da vistoria"></a>
+                            <button type="button" class="btn-rm-foto" data-foto="<?= htmlspecialchars($f) ?>" data-div="<?= $fid ?>" onclick="marcarFotoRemocao(this)" title="Retirar"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <div class="fotos-info">JPG, PNG ou WEBP. As fotografias grandes são reduzidas antes de enviar. Pode tirar ou anexar várias vezes antes de gravar. Saem no relatório (PDF).</div>
+            </div>
+
             <div class="floating-action">
                 <button type="submit" class="btn-save"><i class="fa-solid fa-floppy-disk" style="margin-right:8px;"></i> GRAVAR</button>
             </div>
         </form>
     </div>
 
+    <!-- Ao gravar: voltar à lista ou continuar na vistoria -->
+    <div class="modal-g" id="modalGravar">
+        <div class="caixa">
+            <h3><i class="fa-solid fa-floppy-disk" style="color:#e67e22;"></i> Gravar vistoria</h3>
+            <p>O que pretende fazer depois de gravar?</p>
+            <div class="botoes">
+                <button type="button" class="b-voltar" onclick="gravarE('voltar')"><i class="fa-solid fa-arrow-left"></i> Gravar e voltar à lista</button>
+                <button type="button" class="b-continuar" onclick="gravarE('continuar')"><i class="fa-solid fa-pen-to-square"></i> Gravar e continuar na vistoria</button>
+                <button type="button" class="b-cancelar" onclick="document.getElementById('modalGravar').classList.remove('show')">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
     <script>
+        // ---------- FOTOGRAFIAS (como nos serviços) ----------
+        // «Tirar fotografia» e «Anexar fotografias» juntam-se no campo #input_fotos (o que é enviado).
+        // As fotografias grandes são reduzidas no browser (máx. 1920 px, já endireitadas) antes de enviar.
+        const FOTO_MAX_PX = 1920, FOTO_QUALIDADE = 0.85;
+        let fotosNovas = [];
+        let fotosEmPreparacao = 0;
+        function estadoPreparacao(delta) {
+            fotosEmPreparacao += delta;
+            document.querySelectorAll('.btn-save').forEach(b => {
+                if (!b.dataset.txt) b.dataset.txt = b.innerHTML;
+                b.disabled = fotosEmPreparacao > 0;
+                b.innerHTML = fotosEmPreparacao > 0 ? '<i class="fa-solid fa-spinner fa-spin"></i> A PREPARAR FOTOGRAFIAS...' : b.dataset.txt;
+            });
+        }
+        async function reduzirFoto(file) {
+            if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) || typeof createImageBitmap !== 'function') return file;
+            try {
+                const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+                const f = Math.min(1, FOTO_MAX_PX / Math.max(bmp.width, bmp.height));
+                if (f === 1 && file.size < 1.5 * 1024 * 1024 && /jpeg|png/i.test(file.type)) { bmp.close && bmp.close(); return file; }
+                const c = document.createElement('canvas');
+                c.width = Math.round(bmp.width * f); c.height = Math.round(bmp.height * f);
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+                ctx.drawImage(bmp, 0, 0, c.width, c.height);
+                bmp.close && bmp.close();
+                const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', FOTO_QUALIDADE));
+                if (!blob) return file;
+                return new File([blob], (file.name || 'foto').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: Date.now() });
+            } catch (e) { return file; }
+        }
+        async function juntarFotos(origem) {
+            const escolhidas = Array.from(origem.files || []).filter(f => (f.type || '').startsWith('image/'));
+            origem.value = '';   // permite voltar a escolher / tirar outra
+            if (!escolhidas.length) return;
+            estadoPreparacao(1);
+            try { for (const f of escolhidas) fotosNovas.push(await reduzirFoto(f)); }
+            finally { estadoPreparacao(-1); }
+            desenharFotosNovas();
+        }
+        function desenharFotosNovas() {
+            const input = document.getElementById('input_fotos');
+            if (typeof DataTransfer === 'function') {
+                const dt = new DataTransfer();
+                fotosNovas.forEach(f => dt.items.add(f));
+                input.files = dt.files;
+            }
+            const galeria = document.getElementById('galeria_fotos');
+            galeria.querySelectorAll('.foto-nova').forEach(el => el.remove());
+            fotosNovas.forEach((f, i) => {
+                const div = document.createElement('div');
+                div.className = 'foto-item foto-nova';
+                div.innerHTML = '<img src="' + URL.createObjectURL(f) + '" style="opacity:0.8;" alt="">'
+                    + '<div class="por-guardar">Por guardar</div>'
+                    + '<button type="button" class="btn-rm-foto" title="Retirar"><i class="fa-solid fa-xmark"></i></button>';
+                div.querySelector('button').addEventListener('click', () => { fotosNovas.splice(i, 1); desenharFotosNovas(); });
+                galeria.appendChild(div);
+            });
+        }
+        let fotosParaRemover = [];
+        function marcarFotoRemocao(btn) {
+            if (!confirm("Retirar esta fotografia? (fica guardada no arquivo)")) return;
+            fotosParaRemover.push(btn.dataset.foto);
+            document.getElementById('fotos_remover').value = JSON.stringify(fotosParaRemover);
+            document.getElementById(btn.dataset.div).style.display = 'none';
+        }
+
+        // ---------- GRAVAR: pergunta se volta à lista ou continua na vistoria ----------
+        let destinoEscolhido = false;
+        function gravarE(destino) {
+            const f = document.getElementById('formVistoriaInstalacao');
+            document.getElementById('modalGravar').classList.remove('show');
+            if (!f.checkValidity()) { f.reportValidity(); return; }   // falta um campo obrigatório
+            document.getElementById('redirect_action').value = destino;
+            destinoEscolhido = true;
+            if (validarSubmissao()) f.submit();
+            else destinoEscolhido = false;
+        }
+        window.addEventListener('click', e => { if (e.target && e.target.id === 'modalGravar') e.target.classList.remove('show'); });
+
         const obrasData = <?= json_encode($obras, JSON_UNESCAPED_UNICODE) ?>;
         const id_obra_pre_selecionada = '<?= htmlspecialchars((string)$val_id_obra, ENT_QUOTES) ?>';
         const refInicial = <?= json_encode($referencia_atual, JSON_UNESCAPED_UNICODE) ?>;
@@ -986,6 +1231,7 @@ for ($i = 0; $i < (int)$val_numero_pisos; $i++) {
         }
 
         function validarSubmissao() {
+            if (fotosEmPreparacao > 0) { alert('Aguarde: as fotografias ainda estão a ser preparadas.'); return false; }
             const id = document.getElementById('sel_cli').value;
             if(id === 'novo') {
                 const nif = document.getElementById('nif_input').value;
@@ -994,6 +1240,7 @@ for ($i = 0; $i < (int)$val_numero_pisos; $i++) {
                     return false;
                 }
             }
+            if (!destinoEscolhido) { document.getElementById('modalGravar').classList.add('show'); return false; }
             return true;
         }
 
