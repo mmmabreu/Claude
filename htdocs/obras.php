@@ -513,7 +513,7 @@ $csrf = gerar_csrf_token();
             <form method="POST" id="formObraApagar">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="id_obra_apagar" id="id_obra_m">
-                <input type="password" name="pass_seguranca" required placeholder="Password de segurança" autocomplete="off">
+                <input type="password" name="pass_seguranca" required placeholder="Password de segurança" autocomplete="new-password">
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="fecharModal()">Cancelar</button>
                     <button type="submit" name="btn_confirmar_apagar" value="1" class="btn-confirmar">Apagar</button>

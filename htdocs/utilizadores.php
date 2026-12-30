@@ -338,7 +338,7 @@ $users = $pdo->query("SELECT * FROM utilizadores ORDER BY nome ASC")->fetchAll(P
             <form method="POST">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
                 <input type="hidden" name="id_item_apagar" id="id_m">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" autocomplete="new-password">
                 
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="fecharModal()">Cancelar</button>

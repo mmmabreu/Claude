@@ -195,7 +195,7 @@ $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
             <form method="POST">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= $e(gerar_csrf_token()) ?>">
                 <input type="hidden" name="apagar_id" id="apagar_id">
-                <input type="password" name="pass_seguranca" placeholder="Password de segurança" required autocomplete="off">
+                <input type="password" name="pass_seguranca" placeholder="Password de segurança" required autocomplete="new-password">
                 <div class="btns">
                     <button type="button" style="background:#f1f2f6; color:#576574;" onclick="document.getElementById('modalApagar').classList.remove('show')">Cancelar</button>
                     <button type="submit" style="background:#c0392b; color:#fff;">Apagar</button>

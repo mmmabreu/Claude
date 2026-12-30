@@ -719,7 +719,7 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= $e(gerar_csrf_token()) ?>">
                 <input type="hidden" name="acao" value="anular_compra">
                 <input type="hidden" name="id_compra" id="anularId">
-                <input type="password" name="pass_seguranca" placeholder="Password de segurança" required autocomplete="off">
+                <input type="password" name="pass_seguranca" placeholder="Password de segurança" required autocomplete="new-password">
                 <div style="display:flex; gap:10px;">
                     <button type="button" class="btn btn-out" style="flex:1; justify-content:center;" onclick="document.getElementById('modalAnular').classList.remove('show')">Cancelar</button>
                     <button type="submit" class="btn" style="flex:1; justify-content:center; background:#c0392b;">Anular</button>

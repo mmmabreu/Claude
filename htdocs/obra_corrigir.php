@@ -324,7 +324,7 @@ foreach (['relatorios_obra' => ['Relatórios de obra', 'id_obra'], 'autos' => ['
         <form method="POST" id="formCorrigir">
             <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= $e(gerar_csrf_token()) ?>">
             <input type="hidden" name="acao" id="acao" value="previsualizar">
-            <input type="hidden" name="pass_seguranca" id="pass_hidden" value="">
+            <input type="hidden" name="pass_seguranca" id="pass_hidden" value="" autocomplete="new-password">
 
             <div class="card">
                 <h2><i class="fa-solid fa-helmet-safety"></i> Obra</h2>

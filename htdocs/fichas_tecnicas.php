@@ -465,7 +465,7 @@ $msg = $_GET['ok'] ?? ''; $erro = $_GET['erro'] ?? '';
                 <input type="hidden" name="csrf_token" value="<?= h($csrf_token) ?>">
                 <input type="hidden" name="acao" value="arquivar">
                 <input type="hidden" name="id_ficha" id="arqId">
-                <div class="fg"><input type="password" name="pass_seguranca" required placeholder="Password de segurança"></div>
+                <div class="fg"><input type="password" name="pass_seguranca" required placeholder="Password de segurança" autocomplete="new-password"></div>
                 <div class="modal-btns" style="justify-content:center;">
                     <button type="button" class="btn btn-sec" onclick="fechar('modalArq')">Cancelar</button>
                     <button type="submit" class="btn" style="background:#e67e22; color:#fff;">Arquivar</button>

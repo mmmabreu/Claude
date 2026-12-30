@@ -856,7 +856,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['aba_ativa'] ?? '',
                 <input type="hidden" name="id_registo_apagar" id="id_reg_apagar_input">
                 <input type="hidden" name="tipo_registo_apagar" id="tipo_reg_apagar_input" value="diario">
                 <input type="hidden" name="aba_ativa" id="aba_ativa_apagar_input" value="controlo">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" autocomplete="new-password">
                 <div style="display:flex; gap:10px; margin-top:20px;">
                     <button type="button" onclick="fecharModais()" style="flex:1; background:#f1f2f6; border:none; padding:12px; border-radius:8px; cursor:pointer; font-weight:600; color:#576574;">Cancelar</button>
                     <button type="submit" name="btn_confirmar_apagar" style="flex:1; background:#e74c3c; color:#fff; border:none; border-radius:8px; font-weight:600; cursor:pointer;">Apagar</button>

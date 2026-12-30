@@ -1225,7 +1225,7 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
         <form method="POST" id="orcForm">
             <input type="hidden" name="id_orcamento_pai" value="<?= $e_complementar_atual && !$modo_editar ? (int)$orc_pai_info['id'] : '' ?>">
             <input type="hidden" name="estado_original" id="estado_original" value="<?= htmlspecialchars($_POST['estado'] ?? '') ?>">
-            <input type="hidden" name="pass_seguranca" id="pass_seguranca_hidden" value="">
+            <input type="hidden" name="pass_seguranca" id="pass_seguranca_hidden" value="" autocomplete="new-password">
             <input type="hidden" name="itens_json" id="itens_json" value="">
             <input type="hidden" name="redirect_action" id="redirect_action" value="voltar">
             <input type="hidden" name="id_vistoria_origem" id="id_vistoria_origem" value="<?= $id_vistoria_atual ?: '' ?>">
@@ -1570,7 +1570,7 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
         <div class="modal-content">
             <h3 style="color:var(--red); margin-top:0;"><i class="fa-solid fa-triangle-exclamation"></i> Alteração de Estado</h3>
             <p style="color:var(--gray); margin-bottom:20px;"><?php if ($e_complementar_atual): ?>Ao remover o estado "Adjudicado" deste orçamento complementar, as linhas deixam de entrar nos próximos autos (os autos já emitidos não são alterados). A obra não é apagada.<?php else: ?>Ao remover o estado "Adjudicado", a Obra associada a este orçamento será <strong>apagada</strong> permanentemente do sistema.<?php endif; ?><br><br>Insira a password de segurança para confirmar esta ação:</p>
-            <input type="password" id="modal_pass" placeholder="Password de Segurança">
+            <input type="password" id="modal_pass" placeholder="Password de Segurança" autocomplete="new-password">
             <div style="display:flex; gap:10px; margin-top:10px;">
                 <button type="button" onclick="fecharModalDes()" class="btn-clear" style="flex:1; justify-content:center; margin:0;">Cancelar</button>
                 <button type="button" onclick="confirmarDesadjudicar()" class="btn-primary" style="flex:1; background:var(--red);">Confirmar</button>
@@ -1582,7 +1582,7 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
         <div class="modal-content">
             <h3 style="color:var(--red); margin-top:0;"><i class="fa-solid fa-shield-halved"></i> Aviso de Margem Negativa</h3>
             <p style="color:var(--gray); margin-bottom:20px;">Existem artigos na tabela onde o <strong>Preço de Venda é inferior ao Preço de Custo</strong>.<br><br>Para forçar a gravação e assumir este prejuízo, insira a password de segurança:</p>
-            <input type="password" id="modal_pass_preco" placeholder="Password de Segurança">
+            <input type="password" id="modal_pass_preco" placeholder="Password de Segurança" autocomplete="new-password">
             <div style="display:flex; gap:10px; margin-top:10px;">
                 <button type="button" onclick="fecharModalPreco()" class="btn-clear" style="flex:1; justify-content:center; margin:0;">Rever Preços</button>
                 <button type="button" onclick="confirmarPrecoInferior()" class="btn-primary" style="flex:1; background:var(--red);">Forçar Gravação</button>

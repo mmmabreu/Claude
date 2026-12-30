@@ -1114,7 +1114,7 @@ natcasesort($marcas_lista);
                 <input type="hidden" name="marca_filtro" class="marca_filtro_hidden" value="<?= htmlspecialchars($marca_filtro, ENT_QUOTES, 'UTF-8') ?>">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="id_artigo_apagar" id="id_artigo_apagar_input">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" style="width:100%; padding:12px; border:1px solid #ddd; border-radius:8px; margin: 15px 0;">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" style="width:100%; padding:12px; border:1px solid #ddd; border-radius:8px; margin: 15px 0;" autocomplete="new-password">
                 <div style="display:flex; gap:10px; margin-top:15px;">
                     <button type="button" onclick="fecharModais()" style="flex:1; background:#f1f2f6; border:none; padding:12px; border-radius:8px; cursor:pointer; font-weight:600; color:#576574;">Cancelar</button>
                     <button type="submit" name="btn_confirmar_apagar" class="btn-primary btn-danger" style="flex:1;">Apagar</button>

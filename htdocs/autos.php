@@ -539,7 +539,7 @@ try {
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
                 <input type="hidden" name="acao" id="seg_acao" value="">
                 <input type="hidden" name="id" id="seg_id" value="">
-                <input type="password" name="pass_seguranca" id="input_pass_seguranca" placeholder="Password" required autocomplete="off">
+                <input type="password" name="pass_seguranca" id="input_pass_seguranca" placeholder="Password" required autocomplete="new-password">
                 <div style="display:flex; gap:10px;">
                     <button type="button" onclick="fecharModal()" style="flex:1; background:#eee; border:none; padding:10px; border-radius:8px; cursor:pointer;">Cancelar</button>
                     <button type="submit" id="btn_confirmar_modal" class="btn-primary" style="flex:1; justify-content:center;">Confirmar</button>

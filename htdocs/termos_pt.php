@@ -243,7 +243,7 @@ require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abr
             <form method="POST">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
                 <input type="hidden" name="id_apagar" id="id_apagar">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" autocomplete="new-password">
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="document.getElementById('modalApagar').style.display='none'">Cancelar</button>
                     <button type="submit" name="btn_confirmar_apagar" style="background:#e74c3c; color:#fff;">Eliminar Definitivamente</button>

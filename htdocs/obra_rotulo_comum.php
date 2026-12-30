@@ -37,9 +37,24 @@ function obraRotulo(ref, cliente, nome) { return [ref, cliente, nome].map(v => S
         inp.className = 'pesquisa-obra';
         inp.placeholder = 'Pesquisar: nº, cliente ou nome…';
         inp.setAttribute('aria-label', 'Pesquisar obra ou instalação');
+        // O navegador não pode preencher esta caixa sozinho (ex.: o Edge punha o nome de utilizador
+        // guardado quando há um campo de password a seguir) — senão a lista ficava vazia
+        inp.autocomplete = 'off';
+        inp.setAttribute('autocomplete', 'off');
+        inp.setAttribute('data-lpignore', 'true');
+        inp.setAttribute('data-form-type', 'other');
+        let escrito = false;
+        ['keydown', 'paste', 'drop'].forEach(ev => inp.addEventListener(ev, () => { escrito = true; }));
         inp.style.cssText = 'width:100%; box-sizing:border-box; padding:8px 10px; margin-bottom:6px; border:1px solid #dcdde1; border-radius:6px; font-size:13px; font-family:inherit;';
         sel.parentNode.insertBefore(inp, sel);
-        inp.addEventListener('input', () => filtrar(sel, inp.value));
+        const aoMudar = () => {
+            if (!escrito && inp.value !== '') inp.value = '';   // preenchido pelo navegador, não pela pessoa
+            filtrar(sel, inp.value);
+        };
+        inp.addEventListener('input', aoMudar);
+        inp.addEventListener('change', aoMudar);
+        // Para as janelas que reaproveitam a lista: limpar a pesquisa ao abrir
+        sel.limparPesquisa = () => { inp.value = ''; escrito = false; filtrar(sel, ''); };
         // As opções podem ser refeitas (ex.: ao mudar o cliente): volta a aplicar a pesquisa
         new MutationObserver(() => filtrar(sel, inp.value)).observe(sel, { childList: true, subtree: true });
     }

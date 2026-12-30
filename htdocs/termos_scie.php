@@ -539,7 +539,7 @@ function getCorValidade($data_limite) {
             <form method="POST">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
                 <input type="hidden" name="id_apagar" id="id_apagar_input">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" autocomplete="new-password">
                 
                 <div style="display:flex; gap:10px;">
                     <button type="button" onclick="fecharModais()" style="flex:1; background:#f1f2f6; color:#576574; border:none; padding:12px; border-radius:8px; cursor:pointer; font-weight:600; transition:0.2s;">Cancelar</button>

@@ -728,7 +728,7 @@ $tipos_pdf_orcamento = [
             <form method="POST">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="id_orcamento_apagar" id="id_orc_apagar_input">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" autocomplete="new-password">
                 <div style="display:flex; gap:10px; margin-top:15px;">
                     <button type="button" onclick="fecharModais()" style="flex:1; background:#f1f2f6; border:none; padding:12px; border-radius:8px; cursor:pointer; font-weight:600; color:#576574;">Cancelar</button>
                     <button type="submit" name="btn_confirmar_apagar" class="btn-primary" style="flex:1;">Apagar Definitivamente</button>
@@ -745,7 +745,7 @@ $tipos_pdf_orcamento = [
             <form method="POST">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="id_orcamento_duplicar" id="id_orc_duplicar_input">
-                <input type="password" name="pass_seguranca_dup" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca_dup" required placeholder="Password de Segurança" autocomplete="new-password">
                 <div style="display:flex; gap:10px; margin-top:15px;">
                     <button type="button" onclick="fecharModais()" style="flex:1; background:#f1f2f6; border:none; padding:12px; border-radius:8px; cursor:pointer; font-weight:600; color:#576574;">Cancelar</button>
                     <button type="submit" name="btn_confirmar_duplicar" class="btn-primary" style="flex:1; background:#8e44ad;">Duplicar</button>
@@ -760,7 +760,7 @@ $tipos_pdf_orcamento = [
             <p>Insira a password de segurança para visualizar os valores de custo e margem.</p>
             <form method="POST">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
-                <input type="password" name="pass_privacidade" required placeholder="Password de Segurança">
+                <input type="password" name="pass_privacidade" required placeholder="Password de Segurança" autocomplete="new-password">
                 <div style="display:flex; gap:10px; margin-top:15px;">
                     <button type="button" onclick="fecharModais()" style="flex:1; background:#f1f2f6; border:none; padding:12px; border-radius:8px; cursor:pointer; font-weight:600; color:#576574;">Cancelar</button>
                     <button type="submit" name="btn_desbloquear_financeiro" class="btn-primary btn-primary-yellow" style="flex:1;">Desbloquear</button>

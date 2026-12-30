@@ -594,7 +594,7 @@ function renderizarTabelaObra($lista, $titulo_obra, $id_obra, $cor_titulo, $tota
             
             <form method="POST">
                 <input type="hidden" name="apagar_id" id="input_apagar_id">
-                <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required>
+                <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required autocomplete="new-password">
                 
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="fecharModalApagar()">Cancelar</button>
@@ -610,7 +610,7 @@ function renderizarTabelaObra($lista, $titulo_obra, $id_obra, $cor_titulo, $tota
             <p>Tem a certeza? O registo deixa também de contar na Gestão de Obra.</p>
             <form method="POST">
                 <input type="hidden" name="apagar_visita_id" id="input_apagar_visita_id">
-                <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required>
+                <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required autocomplete="new-password">
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="document.getElementById('modalApagarVisita').classList.remove('show')">Cancelar</button>
                     <button type="submit" class="btn-confirmar" style="background:#e74c3c;">Apagar</button>

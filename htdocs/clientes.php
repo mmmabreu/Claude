@@ -304,7 +304,7 @@ $n_pontual = count(array_filter($clientes, fn($c) => ($c['tipo_cliente'] ?? '') 
             <form method="POST">
                 <input type="hidden" name="id_cliente_apagar" id="id_cliente_apagar">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" autocomplete="new-password">
                 <div class="modal-btns">
                     <button type="button" class="btn-cancel" onclick="fecharModais()">Cancelar</button>
                     <button type="submit" name="btn_confirmar_apagar" class="btn-danger">Apagar Cliente</button>

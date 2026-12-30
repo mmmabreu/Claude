@@ -439,7 +439,7 @@ function nomeTabela($t, $NOMES) { return $NOMES[$t] ?? ucfirst(str_replace('_', 
                     <input type="hidden" name="manter" value="<?= (int)$id_a ?>">
                     <input type="hidden" name="juntar" value="<?= (int)$id_b ?>">
                     <label style="font-weight:700; font-size:13px;">Password de segurança</label>
-                    <input type="password" name="pass_seguranca" required autocomplete="off" style="margin:6px 0 12px;">
+                    <input type="password" name="pass_seguranca" required autocomplete="new-password" style="margin:6px 0 12px;">
                     <button type="submit" class="btn btn-unificar"><i class="fa-solid fa-code-merge"></i> Unificar nas <?= htmlspecialchars($A['referencia_obra']) ?></button>
                 </form>
             </div>

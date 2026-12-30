@@ -248,7 +248,7 @@ $instalacoes = $stmt->fetchAll(PDO::FETCH_ASSOC);
             <form method="POST">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
                 <input type="hidden" name="id_termo_apagar" id="id_termo_m">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" autocomplete="new-password">
                 
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="fecharModais()">Cancelar</button>

@@ -724,7 +724,7 @@ function gerarContextoVisita($v) {
             <form method="POST">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="apagar_id" id="input_apagar_id">
-                <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required>
+                <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required autocomplete="new-password">
 
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="fecharModalApagar()">Cancelar</button>
@@ -768,7 +768,7 @@ function gerarContextoVisita($v) {
             <form method="POST">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="apagar_chamada_id" id="input_apagar_chamada_id">
-                <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required>
+                <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required autocomplete="new-password">
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="fecharModal('modalApagarChamada')">Cancelar</button>
                     <button type="submit" class="btn-confirmar">Apagar</button>

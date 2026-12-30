@@ -691,7 +691,7 @@ $tipos_pdf = [
             <form method="POST">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
                 <input type="hidden" name="id_termo_apagar" id="id_termo_m">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" autocomplete="new-password">
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="fecharModais()">Cancelar</button>
                     <button type="submit" name="btn_confirmar_apagar" style="background:#e74c3c; color:#fff;">Eliminar Definitivamente</button>
@@ -707,7 +707,7 @@ $tipos_pdf = [
             <form method="POST">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
                 <input type="hidden" name="id_vistoria_apagar" id="id_vistoria_m">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" autocomplete="new-password">
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="fecharModais()">Cancelar</button>
                     <button type="submit" name="btn_confirmar_apagar_vistoria" style="background:#e74c3c; color:#fff;">Eliminar Definitivamente</button>
@@ -723,7 +723,7 @@ $tipos_pdf = [
             <form method="POST">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
                 <input type="hidden" name="id_vistoria_instalacao_apagar" id="id_vistoria_instalacao_m">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" autocomplete="new-password">
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="fecharModais()">Cancelar</button>
                     <button type="submit" name="btn_confirmar_apagar_vistoria_instalacao" style="background:#e74c3c; color:#fff;">Eliminar Definitivamente</button>

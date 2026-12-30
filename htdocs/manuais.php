@@ -616,7 +616,7 @@ function rotulos_visibilidade($lista_perfis, $perfis_map) {
             <p>Deseja apagar definitivamente este manual/procedimento?</p>
             <form method="POST">
                 <input type="hidden" name="id_manual_apagar" id="id_manual_apagar_input">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" autocomplete="new-password">
                 <div style="display:flex; gap:10px; margin-top:20px;">
                     <button type="button" onclick="fecharModais()" style="flex:1; background:#f1f2f6; border:none; padding:12px; border-radius:8px; cursor:pointer; font-weight:600; color:#576574;">Cancelar</button>
                     <button type="submit" name="btn_confirmar_apagar_manual" style="flex:1; background:#e74c3c; color:#fff; border:none; border-radius:8px; font-weight:600; cursor:pointer;">Apagar</button>

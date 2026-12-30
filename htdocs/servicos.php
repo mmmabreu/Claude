@@ -592,7 +592,7 @@ function renderizarTabela($servicos_lista) {
                     <optgroup label="Obras do cliente do serviço" id="og_cliente"></optgroup>
                     <optgroup label="Outras obras" id="og_outras"></optgroup>
                 </select>
-                <input type="password" name="pass_seguranca" placeholder="Password de Segurança" required>
+                <input type="password" name="pass_seguranca" placeholder="Password de Segurança" required autocomplete="new-password">
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="document.getElementById('modalConverter').classList.remove('show')">Cancelar</button>
                     <button type="submit" class="btn-confirmar" style="background:#16a085;">Passar a relatório</button>
@@ -610,6 +610,7 @@ function renderizarTabela($servicos_lista) {
             OBRAS_CONV.forEach(o => { const op = new Option(o.t, o.id); (o.c === idCliente ? ogC : ogO).appendChild(op); });
             ogC.style.display = ogC.children.length ? '' : 'none';
             const sel = document.getElementById('sel_converter_obra');
+            if (sel.limparPesquisa) sel.limparPesquisa();
             sel.value = ogC.children.length === 1 ? ogC.children[0].value : '';
             document.getElementById('modalConverter').classList.add('show');
         }
@@ -642,7 +643,7 @@ function renderizarTabela($servicos_lista) {
             <form method="POST">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
                 <input type="hidden" name="apagar_id" id="input_apagar_id">
-                <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required>
+                <input type="password" name="pass_seguranca" placeholder="Insira a Password de Segurança" required autocomplete="new-password">
                 <div class="modal-btns">
                     <button type="button" class="btn-cancelar" onclick="fecharModalApagar()">Cancelar</button>
                     <button type="submit" class="btn-confirmar">Apagar</button>

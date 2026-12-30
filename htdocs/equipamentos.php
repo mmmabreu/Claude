@@ -1204,7 +1204,7 @@ $aba_ativa = (($_POST['aba'] ?? '') === 'geral' && $is_admin) ? 'geral' : 'indiv
             <form method="POST">
                 <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
                 <input type="hidden" name="id_apagar" id="id_apagar_input">
-                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" style="width:100%; padding:12px; border:1px solid #dcdde1; border-radius:8px; margin: 15px 0;">
+                <input type="password" name="pass_seguranca" required placeholder="Password de Segurança" style="width:100%; padding:12px; border:1px solid #dcdde1; border-radius:8px; margin: 15px 0;" autocomplete="new-password">
                 <input type="hidden" name="aba" id="apagar_aba" value="individual">
                 <div class="modal-btns">
                     <button type="button" onclick="fecharModais()" class="btn-cancelar">Cancelar</button>

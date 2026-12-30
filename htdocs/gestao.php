@@ -1652,7 +1652,7 @@ $mes_mapa_seguinte = date('Y-m', strtotime('+1 month', $timestamp_mes_mapa));
             <p style="color:#576574; margin:0;">A despesa sai do resultado da obra (fica uma cópia no arquivo). Introduza a password de segurança:</p>
             <form method="POST" action="gestao.php?id_obra=<?= (int)$obra_selecionada ?>"><?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
                 <input type="hidden" name="apagar_despesa_id" id="apagar_despesa_id_input">
-                <input type="password" name="pass_seguranca" placeholder="Password de segurança" required autocomplete="off">
+                <input type="password" name="pass_seguranca" placeholder="Password de segurança" required autocomplete="new-password">
                 <div style="display:flex; gap:10px;">
                     <button type="button" class="btn-secondary" style="flex:1; justify-content:center; display:inline-flex;" onclick="document.getElementById('modalApagarDespesa').classList.remove('show')">Cancelar</button>
                     <button type="submit" class="btn-add-despesa" style="flex:1; justify-content:center; background:#c0392b;">Apagar</button>
