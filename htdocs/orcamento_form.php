@@ -531,12 +531,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt_cli = $pdo->prepare("SELECT nome FROM clientes WHERE id = ?");
                     $stmt_cli->execute([$id_cliente_final]);
                     $cliente_nome = $stmt_cli->fetchColumn() ?: 'Obra';
+                    // Nome da obra = «Obra / Assunto» do orçamento (se estiver vazio, o nome do cliente)
+                    $nome_obra_nova = trim((string)($_POST['nome_obra'] ?? '')) ?: $cliente_nome;
 
                     $sql_ins_obra = "INSERT INTO obras (nome, id_cliente, referencia_obra, morada, km, data_inicio, estado)
                                      VALUES (?, ?, ?, ?, ?, ?, 'Em Curso')";
                     $stmt_ins_obra = $pdo->prepare($sql_ins_obra);
                     $stmt_ins_obra->execute([
-                        $cliente_nome, $id_cliente_final, $_POST['numero_orcamento'], $_POST['morada_obra'], $km_grav, date('Y-m-d')
+                        $nome_obra_nova, $id_cliente_final, $_POST['numero_orcamento'], $_POST['morada_obra'], $km_grav, date('Y-m-d')
                     ]);
                     registrarLog($pdo, "Criou Obra Automática via Orçamento (Orç. ID: $id)", "Obras");
                 }
@@ -583,16 +585,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 registrarLog($pdo, "Criou Orçamento Complementar #" . $_POST['numero_orcamento'] . " (ao Orç. ID: $id_pai_grav)", "Orçamentos");
             }
 
-            if ($estado_novo === 'Adjudicado' && !$e_complementar) {
+            $check_obra_nova = $pdo->prepare("SELECT id FROM obras WHERE referencia_obra = ?");
+            $check_obra_nova->execute([$_POST['numero_orcamento']]);
+            if ($estado_novo === 'Adjudicado' && !$e_complementar && !$check_obra_nova->fetch()) {
                 $stmt_cli = $pdo->prepare("SELECT nome FROM clientes WHERE id = ?");
                 $stmt_cli->execute([$id_cliente_final]);
                 $cliente_nome = $stmt_cli->fetchColumn() ?: 'Obra';
+                // Nome da obra = «Obra / Assunto» do orçamento (se estiver vazio, o nome do cliente)
+                $nome_obra_nova = trim((string)($_POST['nome_obra'] ?? '')) ?: $cliente_nome;
 
                 $sql_ins_obra = "INSERT INTO obras (nome, id_cliente, referencia_obra, morada, km, data_inicio, estado)
                                  VALUES (?, ?, ?, ?, ?, ?, 'Em Curso')";
                 $stmt_ins_obra = $pdo->prepare($sql_ins_obra);
                 $stmt_ins_obra->execute([
-                    $cliente_nome, $id_cliente_final, $_POST['numero_orcamento'], $_POST['morada_obra'], $km_grav, date('Y-m-d')
+                    $nome_obra_nova, $id_cliente_final, $_POST['numero_orcamento'], $_POST['morada_obra'], $km_grav, date('Y-m-d')
                 ]);
                 registrarLog($pdo, "Criou Obra Automática via Novo Orçamento (Orç. ID: $orcamento_id_atual)", "Obras");
             }
@@ -1592,11 +1598,12 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
 
     <div class="modal" id="modalRedirect">
         <div class="modal-content">
-            <h3 style="color:#10b981; margin-top:0;"><i class="fa-solid fa-circle-check"></i> Orçamento Guardado!</h3>
-            <p style="color:var(--gray); margin-bottom:25px;">A operação foi concluída com sucesso. O que deseja fazer a seguir?</p>
+            <h3 style="color:#10b981; margin-top:0;"><i class="fa-solid fa-floppy-disk"></i> Gravar orçamento</h3>
+            <p style="color:var(--gray); margin-bottom:25px;">O que deseja fazer depois de gravar?</p>
             <div style="display:flex; flex-direction:column; gap:10px;">
-                <button type="button" onclick="confirmarRedirect('continuar')" class="btn-clear" style="width:100%; justify-content:center; margin:0; padding:14px; color:var(--dark);">Continuar a editar este orçamento</button>
-                <button type="button" onclick="confirmarRedirect('voltar')" class="btn-primary" style="width:100%; padding:14px;">Voltar à listagem principal</button>
+                <button type="button" onclick="confirmarRedirect('voltar')" class="btn-primary" style="width:100%; padding:14px;"><i class="fa-solid fa-list"></i> Gravar e voltar à lista</button>
+                <button type="button" onclick="confirmarRedirect('continuar')" class="btn-primary" style="width:100%; padding:14px; background:#10b981;"><i class="fa-solid fa-pen-to-square"></i> Gravar e continuar</button>
+                <button type="button" onclick="fecharModalRedirect()" class="btn-clear" style="width:100%; justify-content:center; margin:0; padding:14px; color:var(--dark);">Cancelar</button>
             </div>
         </div>
     </div>
