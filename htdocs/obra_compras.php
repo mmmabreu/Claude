@@ -496,6 +496,8 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
         details.compra > summary { padding: 12px 14px; cursor: pointer; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; list-style: none; }
         details.compra > summary::-webkit-details-marker { display: none; }
         details.compra[open] > summary { border-bottom: 1px solid #e1e5ea; background: #fafbfc; }
+        .s-anular { background: #fdedec; color: #c0392b; border: 1px solid #f5b7b1; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 5px; }
+        .s-anular:hover { background: #fadbd8; }
         .s-doc { font-weight: 800; color: #2c3e50; } .s-forn { color: #576574; } .s-data { color: #95a5a6; font-size: 12px; }
         .s-tot { margin-left: auto; font-weight: 800; color: #2c3e50; }
         .anulada { opacity: .55; }
@@ -671,6 +673,7 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
                         <span class="tag <?= $na === count($ls) ? 'tag-memoria' : 'tag-semelhante' ?>"><?= $na ?>/<?= count($ls) ?> tratadas</span>
                         <?php if (!$ativa): ?><span class="tag tag-nenhuma">Anulada</span><?php endif; ?>
                         <span class="s-tot"><?= $fmt($c['total_mercadoria']) ?> € <span style="font-weight:400; color:#95a5a6; font-size:12px;">s/ IVA</span></span>
+                        <?php if ($ativa): ?><button type="button" class="s-anular" title="Anular a compra toda" onclick="event.preventDefault(); event.stopPropagation(); abrirAnular(<?= (int)$c['id'] ?>, <?= $e(json_encode(trim($c['tipo_doc'] . ' ' . $c['numero_doc']) ?: 'Compra #' . $c['id'], JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)"><i class="fa-solid fa-ban"></i> Anular</button><?php endif; ?>
                     </summary>
                     <div style="padding:12px 14px;">
                         <div class="table-responsive">
@@ -1041,7 +1044,7 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
 
     function abrirAnular(id, doc) {
         document.getElementById('anularId').value = id;
-        document.getElementById('txtAnular').textContent = 'A compra ' + doc + ' sai do Resultado da Obra. Os dados ficam guardados (podem ser vistos em "Mostrar também as anuladas").';
+        document.getElementById('txtAnular').textContent = 'A compra ' + doc + ' é anulada toda (todas as linhas) e sai do Resultado da Obra. Os dados ficam guardados (podem ser vistos em "Mostrar também as anuladas").';
         document.getElementById('modalAnular').classList.add('show');
     }
 
