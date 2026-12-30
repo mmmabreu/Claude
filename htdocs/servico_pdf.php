@@ -346,62 +346,17 @@ if (!empty($materiais)) {
     $pdf->Ln(5);
 }
 
-// --- REGISTO FOTOGRÁFICO (3 por linha, sem deformar) ---
-// O FPDF só lê JPG/PNG sem transparência: o resto (WEBP, PNG com transparência, JPG rodado) é convertido
-// para um JPG temporário com o GD. Uma foto que não se consiga ler é saltada (o PDF sai na mesma).
-function fotoParaPdf($caminho, &$temporarios) {
-    $info = @getimagesize($caminho);
-    if (!$info) return null;
-    $tipo = $info[2];
-    $rodar = 0;
-    if ($tipo === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
-        $ex = @exif_read_data($caminho);
-        $o = (int)($ex['Orientation'] ?? 1);
-        $rodar = [3 => 180, 6 => -90, 8 => 90][$o] ?? 0;
-    }
-    if ($tipo === IMAGETYPE_JPEG && !$rodar) return [$caminho, $info[0], $info[1]];
-    // Sem GD: PNG vai tal como está (se tiver transparência, o FPDF recusa e a foto é saltada)
-    if (!function_exists('imagecreatefromstring')) return $tipo === IMAGETYPE_PNG ? [$caminho, $info[0], $info[1]] : null;
-    $img = @imagecreatefromstring((string)@file_get_contents($caminho));
-    if (!$img) return null;
-    if ($rodar) { $r = @imagerotate($img, $rodar, 0); if ($r) { imagedestroy($img); $img = $r; } }
-    $w = imagesx($img); $h = imagesy($img);
-    $fundo = imagecreatetruecolor($w, $h);
-    imagefill($fundo, 0, 0, imagecolorallocate($fundo, 255, 255, 255));
-    imagecopy($fundo, $img, 0, 0, 0, 0, $w, $h);
-    imagedestroy($img);
-    $tmp = tempnam(sys_get_temp_dir(), 'srvfoto') . '.jpg';
-    imagejpeg($fundo, $tmp, 85);
-    imagedestroy($fundo);
-    $temporarios[] = $tmp;
-    return [$tmp, $w, $h];
-}
-$temporarios_fotos = [];
-$fotos_ok = [];
-foreach ($fotos as $fo) {
-    $cam = __DIR__ . '/imagens/' . basename($fo);
-    if (is_file($cam) && ($r = fotoParaPdf($cam, $temporarios_fotos))) $fotos_ok[] = $r;
-}
-if ($fotos_ok) {
+// --- REGISTO FOTOGRÁFICO (3 por linha, sem deformar) — código comum: fotos_pdf_comum.php ---
+// (endireita as fotos do telemóvel, converte WEBP/PNG transparente e reduz; foto em falta fica assinalada)
+require_once __DIR__ . '/fotos_pdf_comum.php';
+$lista_fotos = array_map(fn($fo) => __DIR__ . '/imagens/' . basename($fo), $fotos);
+if ($lista_fotos) {
     if ($pdf->GetY() > 200) $pdf->AddPage();
     $pdf->SetFont('Arial', 'B', 9);
     $pdf->SetTextColor(179, 42, 42);
     $pdf->Cell(0, 6, pt('REGISTO FOTOGRÁFICO'), 'B', 1, 'L');
     $pdf->Ln(3);
-    $larg_c = 60; $alt_c = 45; $esp = 5;
-    $col = 0; $y_linha = $pdf->GetY();
-    foreach ($fotos_ok as [$cam, $w, $h]) {
-        if ($col === 0 && $y_linha + $alt_c > 275) { $pdf->AddPage(); $y_linha = $pdf->GetY(); }
-        $esc = min($larg_c / $w, $alt_c / $h);
-        $fw = $w * $esc; $fh = $h * $esc;
-        $x0 = 10 + $col * ($larg_c + $esp);
-        try {
-            $pdf->Image($cam, $x0 + ($larg_c - $fw) / 2, $y_linha + ($alt_c - $fh) / 2, $fw, $fh);
-        } catch (Exception $e) { error_log('servico_pdf.php (foto): ' . $e->getMessage()); }
-        $col++;
-        if ($col === 3) { $col = 0; $y_linha += $alt_c + $esp; }
-    }
-    $pdf->SetY($y_linha + ($col ? $alt_c + $esp : 0));
+    desenharFotos($pdf, $lista_fotos, 3, 45);
     $pdf->Ln(2);
 }
 
@@ -478,7 +433,6 @@ if ($is_admin_view) {
 }
 
 ob_end_clean();
-foreach ($temporarios_fotos as $tf) @unlink($tf);
 $sufixo = ($is_admin_view) ? 'Completa' : 'Cliente';
 $pdf->Output('I', 'Servico_' . $servico['id'] . '_' . $sufixo . '.pdf');
 ?>
