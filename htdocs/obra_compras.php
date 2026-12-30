@@ -292,10 +292,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$erro_tabelas) {
         header('Content-Type: application/json; charset=utf-8');
         $id_l = filter_input(INPUT_POST, 'id_linha', FILTER_VALIDATE_INT);
         try {
-            $st = $pdo->prepare("SELECT l.* FROM compras_linhas l JOIN compras c ON c.id = l.id_compra WHERE l.id = ? AND c.id_obra = ? AND c.estado = 'Ativa'");
-            $st->execute([$id_l, $id_obra]);
-            $lin = $st->fetch(PDO::FETCH_ASSOC);
-            if (!$lin) throw new Exception('Linha não encontrada.');
+            // Com id_linha: linha de uma compra gravada. Sem id_linha: linha da importação ainda por gravar
+            // (o artigo é criado e a linha fica associada no browser; grava-se com «Gravar compra»)
+            $lin = null;
+            if ($id_l) {
+                $st = $pdo->prepare("SELECT l.* FROM compras_linhas l JOIN compras c ON c.id = l.id_compra WHERE l.id = ? AND c.id_obra = ? AND c.estado = 'Ativa'");
+                $st->execute([$id_l, $id_obra]);
+                $lin = $st->fetch(PDO::FETCH_ASSOC);
+                if (!$lin) throw new Exception('Linha não encontrada.');
+            }
             $desc = mb_substr(trim(preg_replace('/\s+/', ' ', (string)($_POST['descricao'] ?? ''))), 0, 255);
             $ref = mb_substr(trim((string)($_POST['referencia'] ?? '')), 0, 50);
             $marca = mb_substr(trim((string)($_POST['marca'] ?? '')), 0, 100);
@@ -328,13 +333,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$erro_tabelas) {
             $id_novo = (int)$pdo->lastInsertId();
             if ($marca !== '' && fameColunaExiste($pdo, 'tabela_precos', 'marca')) $pdo->prepare("UPDATE tabela_precos SET marca = ? WHERE id = ?")->execute([$marca, $id_novo]);
             // A linha fica associada ao artigo novo (e a descrição fica memorizada para as próximas faturas)
-            $t_un = $tempo * $ncol;
-            $pdo->prepare("UPDATE compras_linhas SET assoc_tipo = 'manual', id_artigo_tabela = ?, orc_designacao = NULL, orc_unidade = ?, fator = 1, tempo_un = ?, preco_ref = ?, consumivel = 0 WHERE id = ?")
-                ->execute([$id_novo, $un, $t_un, $pc, $id_l]);
-            guardarMemoria($pdo, $lin['designacao'], null, $un, $id_novo, 1, 0);
+            if ($lin) {
+                $t_un = $tempo * $ncol;
+                $pdo->prepare("UPDATE compras_linhas SET assoc_tipo = 'manual', id_artigo_tabela = ?, orc_designacao = NULL, orc_unidade = ?, fator = 1, tempo_un = ?, preco_ref = ?, consumivel = 0 WHERE id = ?")
+                    ->execute([$id_novo, $un, $t_un, $pc, $id_l]);
+                guardarMemoria($pdo, $lin['designacao'], null, $un, $id_novo, 1, 0);
+            }
             $pdo->commit();
             registrarLog($pdo, "Criou o artigo #$id_novo ($desc) na tabela de preços a partir de uma compra da Obra #$id_obra", "Tabela de Preços");
-            echo json_encode(['ok' => true, 'id' => $id_novo, 'compra' => (int)$lin['id_compra']]);
+            // Opção nova para a lista de procura (mesmo formato: descrição | referência | marca)
+            $op = ['v' => 't:' . $id_novo, 'l' => implode(' | ', array_filter([$desc, $ref, $marca], 'strlen')), 'un' => $un, 'id_tab' => $id_novo, 'd' => $desc, 'ref' => $ref];
+            echo json_encode(['ok' => true, 'id' => $id_novo, 'compra' => $lin ? (int)$lin['id_compra'] : 0, 'opcao' => $op], JSON_UNESCAPED_UNICODE);
         } catch (Exception $ex) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             error_log('obra_compras.php (criar artigo): ' . $ex->getMessage());
@@ -1020,7 +1029,7 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
                 + '<td class="r" data-label="Preço un.">' + fmt(l.preco, 3) + ' €</td>'
                 + '<td class="r" data-label="Valor">' + fmt(l.valor) + ' €</td>'
                 + '<td class="c" data-label="Consumível"><input type="checkbox" class="cons-chk" title="Consumível (parafusos, fita, buchas...): sem artigo nem horas de montagem"></td>'
-                + '<td data-label="Artigo"><input type="text" class="assoc-input" list="listaArtigos" placeholder="Procurar no orçamento / tabela de preços..."> <span class="tag"></span><span class="un-dif"></span></td>'
+                + '<td data-label="Artigo"><input type="text" class="assoc-input" list="listaArtigos" placeholder="Procurar no orçamento / tabela de preços..."> <span class="tag"></span><span class="un-dif"></span><button type="button" class="btn-criar-art" style="display:none;" title="Este artigo não existe na tabela de preços: criar e associar"><i class="fa-solid fa-plus"></i> Criar artigo</button></td>'
                 + '<td class="c" data-label="Conversão"><input type="text" class="fator-input" inputmode="decimal" title="Unidades do artigo por cada unidade da fatura"></td>';
             const inp = tr.querySelector('.assoc-input'), fat = tr.querySelector('.fator-input');
             inp.dataset.alvo = o ? o.v : ''; inp.value = o ? o.l : '';
@@ -1038,6 +1047,10 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
                 if (ob) { inp.dataset.alvo = ob.v; tr.dataset.origem = 'manual'; fat.value = String(fatorPadrao(l.un, ob.un)).replace('.', ','); }
                 else { inp.dataset.alvo = ''; tr.dataset.origem = 'nenhuma'; if (inp.value !== '') inp.value = ''; }
                 pintarLinha(tr, l);
+            });
+            tr.querySelector('.btn-criar-art').addEventListener('click', () => {
+                linhaPrevCriar = { tr, l };
+                abrirCriarArtigo({ id: '', d: l.desc, un: l.un, pc: l.qtd > 0 ? Math.round(l.valor / l.qtd * 1000) / 1000 : l.preco, forn: document.getElementById('cabFornecedor').value });
             });
             tb.appendChild(tr);
             pintarLinha(tr, l);
@@ -1066,10 +1079,12 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
             tag.className = 'tag ' + (o === 'semelhante' ? 'tag-semelhante' : 'tag-consumivel');
             tag.textContent = o === 'semelhante' ? 'consumível? confirme' : (o === 'memoria' ? 'consumível (memória)' : 'consumível');
             tr.querySelector('.un-dif').textContent = '';
+            const btc = tr.querySelector('.btn-criar-art'); if (btc) btc.style.display = 'none';
             contarAssoc(); return;
         }
         tr.className = 'a-' + o;
         tag.className = 'tag tag-' + o; tag.textContent = NOMES_ORIGEM[o] || o;
+        const btc = tr.querySelector('.btn-criar-art'); if (btc) btc.style.display = inp.dataset.alvo ? 'none' : '';
         const ob = PELO_VALOR.get(inp.dataset.alvo);
         tr.querySelector('.un-dif').textContent = (ob && unNorm(ob.un) !== unNorm(l.un)) ? 'Fatura em "' + l.un + '", artigo em "' + ob.un + '": confirme a conversão' : '';
         contarAssoc();
@@ -1136,7 +1151,25 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
     }
 
     // ---- Criar artigo na tabela de preços a partir de uma linha da fatura ----
+    let linhaPrevCriar = null;   // linha da importação (ainda não gravada) que pediu "Criar artigo"
+    function juntarOpcao(o) {   // acrescenta um artigo à lista de procura
+        if (PELO_VALOR.has(o.v)) return PELO_VALOR.get(o.v);
+        if (PELO_ROTULO.has(o.l)) o.l += ' #' + o.v.slice(2);
+        o._tok = new Set(tokens(o.d + ' ' + o.ref)); o._ref = soAlnum(o.ref);
+        OPCOES.push(o); PELO_ROTULO.set(o.l, o); PELO_VALOR.set(o.v, o);
+        const op = document.createElement('option'); op.value = o.l; document.getElementById('listaArtigos').appendChild(op);
+        return o;
+    }
+    function associarPrev(o) {   // a linha da importação fica com o artigo escolhido
+        const { tr, l } = linhaPrevCriar; linhaPrevCriar = null;
+        const inp = tr.querySelector('.assoc-input');
+        inp.value = o.l; inp.dataset.alvo = o.v; tr.dataset.origem = 'manual';
+        tr.querySelector('.fator-input').value = String(fatorPadrao(l.un, o.un)).replace('.', ',');
+        pintarLinha(tr, l);
+        document.getElementById('modalCriarArt').classList.remove('show');
+    }
     function abrirCriarArtigo(l) {
+        if (l.id) linhaPrevCriar = null;
         document.getElementById('ca_id').value = l.id;
         document.getElementById('ca_desc').value = l.d || '';
         document.getElementById('ca_ref').value = '';
@@ -1161,14 +1194,17 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
         const bt = document.getElementById('ca_gravar'); bt.disabled = true;
         const id = document.getElementById('ca_id').value;
         try {
-            const j = await enviarAcao({ acao: 'criar_artigo', id_linha: id,
+            const prev = linhaPrevCriar;
+            const j = await enviarAcao({ acao: 'criar_artigo', id_linha: prev ? '' : id,
                 descricao: document.getElementById('ca_desc').value, referencia: document.getElementById('ca_ref').value,
                 marca: document.getElementById('ca_marca').value, unidade: document.getElementById('ca_un').value,
                 preco_custo: document.getElementById('ca_pc').value, percentagem_lucro: document.getElementById('ca_lucro').value,
                 tempo_mao_obra: document.getElementById('ca_tempo').value, n_colaboradores: document.getElementById('ca_ncol').value });
+            if (j.ok && prev) { associarPrev(juntarOpcao(j.opcao)); bt.disabled = false; return false; }
             if (j.ok) { location.href = 'obra_compras.php?id_obra=<?= (int)$id_obra ?>&artigo_criado=' + j.id + '&gravado=' + j.compra + '#compra-' + j.compra; return; }
             if (j.existe) {
                 if (confirm('Já existe na tabela de preços:\n\n' + j.existe.rotulo + '\n\nAssociar esta linha a esse artigo (sem criar outro)?')) {
+                    if (prev) { const o = PELO_VALOR.get(j.existe.alvo); if (o) { associarPrev(o); bt.disabled = false; return false; } }
                     const a = await enviarAcao({ acao: 'associar_linha', id_linha: id, alvo: j.existe.alvo, fator: 1 });
                     if (a.ok) { location.reload(); return; }
                     alert(a.erro || 'Não foi possível associar.');
