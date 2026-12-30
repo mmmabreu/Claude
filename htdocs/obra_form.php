@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
 
 // REGRA DE OURO 1: Validação de sessão
 if (!isset($_SESSION['user_id'])) { 
@@ -57,20 +58,8 @@ if ($modo_editar) {
     if (!$obra) { header("Location: obras.php"); exit; }
     $titulo_pagina = "Editar Obra #" . $id;
 } else {
-    // --- LÓGICA DO NUMERADOR GLOBAL (Arranque no 260100) ---
-    $ano_atual_curto = date('y'); 
-    
-    $stmt_ref = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-    $ultima_ref = $stmt_ref->fetchColumn();
-    
-    if ($ultima_ref && substr($ultima_ref, 0, 2) === $ano_atual_curto) {
-        $referencia_gerada = (string)((int)$ultima_ref + 1);
-        if ((int)$referencia_gerada < (int)($ano_atual_curto . "0100")) {
-            $referencia_gerada = $ano_atual_curto . "0100";
-        }
-    } else {
-        $referencia_gerada = $ano_atual_curto . "0100";
-    }
+    // REGRA DE OURO 6: número sugerido (só fica gasto ao gravar — numerador_comum.php)
+    $referencia_gerada = numeroProjetoSugerido($pdo);
 
     $titulo_pagina = "Nova Obra";
     $obra = [
@@ -115,19 +104,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare($sql)->execute([$id_cliente, $nome, $referencia, $morada, $km, $estado, $id]);
             registrarLog($pdo, "Editou Obra #$id: $nome", "Obras");
         } else {
+            // REGRA DE OURO 6: confirma o número no momento de gravar (se outra pessoa já o usou, leva o seguinte)
+            $referencia = numeroProjetoConfirmar($pdo, $referencia, $_POST['numero_sugerido'] ?? null);
             $sql = "INSERT INTO obras (id_cliente, nome, referencia_obra, morada, km, estado, data_alteracao) VALUES (?,?,?,?,?,?,NOW())";
             $pdo->prepare($sql)->execute([$id_cliente, $nome, $referencia, $morada, $km, $estado]);
             $novo_id = $pdo->lastInsertId();
 
-            // Atualiza Numerador Global
-            try {
-                $stmt_curr = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-                $curr_val = (int)$stmt_curr->fetchColumn();
-                if ((int)$referencia > $curr_val) {
-                    $stmt_seq = $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?");
-                    $stmt_seq->execute([$referencia, $referencia]);
-                }
-            } catch (Exception $ex) { }
             registrarLog($pdo, "Criou Nova Obra #$novo_id: $nome", "Obras");
         }
         // Depois de gravar: voltar à lista ou continuar na obra
@@ -335,7 +317,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div class="form-grid">
                     <div class="form-group">
                         <label>Referência Interna (Projeto) - BLOQUEADO</label>
-                        <input type="text" name="referencia_obra" id="referencia_obra" value="<?= htmlspecialchars($obra['referencia_obra'] ?? '') ?>" readonly>
+                        <input type="text" name="referencia_obra" id="referencia_obra" value="<?= htmlspecialchars($obra['referencia_obra'] ?? '') ?>" readonly><?= !$modo_editar ? numeroProjetoCampoSugerido($referencia_gerada ?? '') : '' ?>
                     </div>
                     
                     <div class="form-group">

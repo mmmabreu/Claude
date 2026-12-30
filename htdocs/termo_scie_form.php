@@ -8,6 +8,7 @@
 // =====================================================================
 session_start();
 require_once 'db.php';
+require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
 require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 require_once 'fichas_tecnicas_lib.php';
 
@@ -155,18 +156,8 @@ function validarNIF($nif) {
     return $checkDigit == $nif[8];
 }
 
-// --- LÓGICA DO NUMERADOR VIA TABELA CONFIGURACOES ---
-$stmt_ref_config = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto' LIMIT 1");
-$stmt_ref_config->execute();
-$ultima_ref_config = $stmt_ref_config->fetchColumn();
-
-$ano = date('y'); 
-
-if ($ultima_ref_config && is_numeric($ultima_ref_config)) {
-    $referencia_gerada = (string)((int)$ultima_ref_config + 1);
-} else {
-    $referencia_gerada = $ano . "0100";
-}
+// REGRA DE OURO 6: número previsto (só é gasto ao gravar — numerador_comum.php)
+$referencia_gerada = numeroProjetoSugerido($pdo);
 
 // --- DADOS PARA DATALIST / AUTO-COMPLETE ---
 $sugestoes = ['descricao' => [], 'referencia' => [], 'marca' => []];

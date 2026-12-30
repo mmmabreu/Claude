@@ -3,6 +3,7 @@
 ob_start();
 session_start();
 require_once 'db.php';
+require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
 require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO: Validação de sessão
@@ -137,19 +138,9 @@ if ($modo_editar) {
 } else {
     $titulo_pagina = "Novo Registo / Visita";
 
-    // --- LÓGICA DO NUMERADOR GLOBAL ---
-    $ano_atual_curto = date('y');
-    $stmt_ref =$pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-    $ultima_ref =$stmt_ref->fetchColumn();
-
-    if ($ultima_ref && substr($ultima_ref, 0, 2) ===$ano_atual_curto) {
-        $referencia_gerada = (string)((int)$ultima_ref + 1);
-        if ((int)$referencia_gerada < (int)($ano_atual_curto . "0100")) {
-            $referencia_gerada =$ano_atual_curto . "0100";
-        }
-    } else {
-        $referencia_gerada =$ano_atual_curto . "0100";
-    }
+    // REGRA DE OURO 6: número sugerido (só fica gasto ao gravar — numerador_comum.php)
+    $referencia_gerada = numeroProjetoSugerido($pdo);
+    $numero_sugerido_novo = $referencia_gerada;
 
     $visita = ['referencia_visita' =>$referencia_gerada, 'estado' => 'Não processada'];
     $referencia_base_js =$referencia_gerada;
@@ -353,6 +344,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
         // Hora de Saída é opcional (a visita pode ainda estar a decorrer)
         $hora_saida_post = !empty($_POST['hora_saida']) ? $_POST['hora_saida'] : null;
 
+        // REGRA DE OURO 6: visita comercial / reunião na empresa nova → confirma o número no momento de gravar
+        if (!$modo_editar && in_array($contexto, ['cliente', 'reuniao_empresa'], true)) {
+            $referencia_post = numeroProjetoConfirmar($pdo, $referencia_post, $_POST['numero_sugerido'] ?? null);
+        }
         $dados = [$id_cliente,
             $id_obra,$id_orcamento,
             $referencia_post,$_POST['colaborador_1'],
@@ -374,10 +369,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
             $pdo->prepare($sql_ins)->execute($dados);
             $visita_id_atual =$pdo->lastInsertId();
 
-            if (in_array($contexto, ['cliente', 'reuniao_empresa'], true)) {
-                $stmt_seq =$pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?");
-                $stmt_seq->execute([$referencia_post,$referencia_post]);
-            }
         }
 
         // --- LEVANTAMENTO DE NECESSIDADES (só na Visita Comercial) ---
@@ -797,7 +788,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
                 <div class="form-grid">
                     <div class="form-group">
                         <label>Referência Interna</label>
-                        <input type="text" name="referencia_visita" id="input_referencia" value="<?= htmlspecialchars($visita['referencia_visita'] ?? '') ?>" readonly style="color: #e84393; background: #fdf2f2; border-color: #fadbd8; font-weight: bold;">
+                        <input type="text" name="referencia_visita" id="input_referencia" value="<?= htmlspecialchars($visita['referencia_visita'] ?? '') ?>" readonly style="color: #e84393; background: #fdf2f2; border-color: #fadbd8; font-weight: bold;"><?= !$modo_editar ? numeroProjetoCampoSugerido($numero_sugerido_novo ?? '') : '' ?>
                     </div>
 
                     <div class="form-group">

@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
 require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO 1: Validação de sessão
@@ -100,20 +101,9 @@ if ($modo_editar) {
 } else {
     $titulo_pagina = "Novo Registo Elétrico";
     
-    // --- LÓGICA DO NUMERADOR GLOBAL (YYXXXX) ---
-    $ano_atual_curto = date('y'); 
-    
-    $stmt_ref = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-    $ultima_ref = $stmt_ref->fetchColumn();
-    
-    if ($ultima_ref && substr($ultima_ref, 0, 2) === $ano_atual_curto) {
-        $referencia_termo_gerada = (string)((int)$ultima_ref + 1);
-        if ((int)$referencia_termo_gerada < (int)($ano_atual_curto . "0100")) {
-            $referencia_termo_gerada = $ano_atual_curto . "0100";
-        }
-    } else {
-        $referencia_termo_gerada = $ano_atual_curto . "0100";
-    }
+    // REGRA DE OURO 6: número sugerido (só fica gasto ao gravar — numerador_comum.php)
+    $referencia_termo_gerada = numeroProjetoSugerido($pdo);
+    $numero_sugerido_novo = $referencia_termo_gerada;
 
     // --- LÓGICA DE IMPORTAÇÃO DA SIMBIOSE ---
     $import_obra_id = filter_input(INPUT_GET, 'import_obra', FILTER_VALIDATE_INT);
@@ -178,6 +168,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
 
         $referencia_post = $_POST['referencia_termo'] ?? '';
+        // REGRA DE OURO 6: registo novo → confirma o número no momento de gravar (o da obra fica igual)
+        if (empty($_POST['id_termo_post'])) $referencia_post = numeroProjetoConfirmar($pdo, $referencia_post, $_POST['numero_sugerido'] ?? null);
         $id_obra = $_POST['id_obra'];
 
         if ($id_obra === 'nova' || $_POST['id_cliente'] === 'novo') {
@@ -219,14 +211,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             ]);
             $id_termo_final = $pdo->lastInsertId();
             
-            // Grava nas configurações o último número APENAS se for o mais alto!
-            $stmt_curr = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-            $curr_val = (int)$stmt_curr->fetchColumn();
-            
-            if ((int)$referencia_post > $curr_val) {
-                $stmt_seq = $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?");
-                $stmt_seq->execute([$referencia_post, $referencia_post]);
-            }
 
             registrarLog($pdo, "Criou Novo Termo Elétrico ($referencia_post)", "Termos Elétricos");
         }
@@ -425,7 +409,7 @@ $val_proj = $termo_db['com_projeto'] ?? 'Não';
                     
                     <div class="form-group" style="grid-column: span 1;">
                         <label>Referência Interna *</label>
-                        <input type="text" name="referencia_termo" value="<?= htmlspecialchars($val_ref) ?>" readonly>
+                        <input type="text" name="referencia_termo" value="<?= htmlspecialchars($val_ref) ?>" readonly><?= !$modo_editar ? numeroProjetoCampoSugerido($numero_sugerido_novo ?? '') : '' ?>
                     </div>
                     
                     <div class="form-group" style="grid-column: span 1;">

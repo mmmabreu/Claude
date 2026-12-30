@@ -27,6 +27,7 @@ function jsonParaJs($data) {
 try {
     session_start();
     require_once 'db.php';
+    require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
 require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
     // REGRA DE OURO 1: Validação de sessão
     if (!isset($_SESSION['user_id'])) { header("Location: index.php"); exit; }
@@ -148,19 +149,13 @@ require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obr
                 $id_final = $id_post;
             } else {
                 // NUMERADOR TRANSVERSAL (ultimo_numero_projeto)
-                $numero_relatorio = $_POST['numero_relatorio'];
+                $numero_relatorio = numeroProjetoConfirmar($pdo, $_POST['numero_relatorio'] ?? '', $_POST['numero_sugerido'] ?? null);
 
                 $sql = "INSERT INTO termos_knx (numero_relatorio, id_cliente, id_visita, id_obra, data_inspecao, tecnico_nome, tecnico_n_inscricao, dados_json, grupos_json, notas, data_emissao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
                 array_unshift($dados, $numero_relatorio);
 
                 $pdo->prepare($sql)->execute($dados);
                 $id_final = $pdo->lastInsertId();
-                $stmt_curr = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-                $curr_val = $stmt_curr->fetchColumn();
-                if ((int)$numero_relatorio > (int)$curr_val) {
-                    $stmt_seq = $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?");
-                    $stmt_seq->execute([$numero_relatorio, $numero_relatorio]);
-                }
             }
 
             registrarLog($pdo, "Gravou Relatório KNX #" . $id_final, "Termos KNX");
@@ -196,18 +191,9 @@ require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obr
     $numero_relatorio_display = "";
     $titulo_pagina = "Termo de Domótica (KNX)";
     if (!$id_termo) {
-        $ano_atual_curto = date('y');
-        $stmt_ref = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-        $ultima_ref = $stmt_ref->fetchColumn();
-
-        if ($ultima_ref && substr($ultima_ref, 0, 2) === $ano_atual_curto) {
-            $numero_relatorio_display = (string)((int)$ultima_ref + 1);
-            if ((int)$numero_relatorio_display < (int)($ano_atual_curto . "0100")) {
-                $numero_relatorio_display = $ano_atual_curto . "0100";
-            }
-        } else {
-            $numero_relatorio_display = $ano_atual_curto . "0100";
-        }
+        // REGRA DE OURO 6: número sugerido (só fica gasto ao gravar — numerador_comum.php)
+        $numero_relatorio_display = numeroProjetoSugerido($pdo);
+        $numero_sugerido_novo = $numero_relatorio_display;
         $titulo_pagina = "Novo Termo de Domótica (KNX)";
         $registo = [
             'data_inspecao' => date('Y-m-d'),
@@ -255,10 +241,8 @@ require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obr
                 $registo['data_inspecao'] = date('Y-m-d');
                 $titulo_pagina = "Novo Termo KNX (Duplicado)";
 
-                $ano_atual_curto = date('y');
-                $stmt_ref = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-                $ultima_ref = $stmt_ref->fetchColumn();
-                $numero_relatorio_display = (string)((int)$ultima_ref + 1);
+                $numero_relatorio_display = numeroProjetoSugerido($pdo);   // REGRA DE OURO 6
+                $numero_sugerido_novo = $numero_relatorio_display;
             } else {
                 $titulo_pagina = "Editar Termo KNX";
                 $numero_relatorio_display = $registo['numero_relatorio'];
@@ -446,7 +430,7 @@ require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obr
                 <div class="grid-2">
                     <div class="form-group">
                         <label>Ref. Transversal / Nº Relatório</label>
-                        <input type="text" name="numero_relatorio" value="<?= htmlspecialchars($numero_relatorio_display) ?>" required <?= $modo_editar && !isset($_GET['duplicar']) ? 'readonly style="background:#f1f2f6; font-weight:bold;"' : 'style="font-weight:bold; color:#d35400;"' ?>>
+                        <input type="text" name="numero_relatorio" value="<?= htmlspecialchars($numero_relatorio_display) ?>" required <?= $modo_editar && !isset($_GET['duplicar']) ? 'readonly style="background:#f1f2f6; font-weight:bold;"' : 'style="font-weight:bold; color:#d35400;"' ?>><?= !empty($numero_sugerido_novo) ? numeroProjetoCampoSugerido($numero_sugerido_novo) : '' ?>
                     </div>
                     <div class="form-group">
                         <label>Data de Inspeção/Registo</label>

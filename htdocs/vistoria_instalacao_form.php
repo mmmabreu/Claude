@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
 require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO 1: Validação de sessão
@@ -52,17 +53,10 @@ function validarNIF($nif) {
 
 // NÚMERO ÚNICO PARTILHADO (visita → orçamento → obra → termo → vistoria)
 // Mesmo formato da visita comercial: AA + sequência (ex: 260123), mínimo AA0100.
-function gerarNumeroProjeto($pdo) {
-    $ano = date('y');
-    $ultima = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'")->fetchColumn();
-    if ($ultima && substr($ultima, 0, 2) === $ano) {
-        $n = (string)((int)$ultima + 1);
-        if ((int)$n < (int)($ano . '0100')) $n = $ano . '0100';
-    } else {
-        $n = $ano . '0100';
+if (!function_exists('gerarNumeroProjeto')) {
+    function gerarNumeroProjeto($pdo) {
+        return numeroProjetoReservar($pdo);   // numerador_comum.php
     }
-    $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?")->execute([$n, $n]);
-    return $n;
 }
 
 // Auto-migração: a vistoria guarda o número da obra (coluna 'referencia')

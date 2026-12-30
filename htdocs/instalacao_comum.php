@@ -123,14 +123,9 @@ JS;
 
 // REGRA DE OURO 6: numerador global — o número só é reservado no momento de gravar (dentro da transação),
 // para dois registos abertos ao mesmo tempo nunca ficarem com o mesmo número e o contador nunca andar para trás
+require_once __DIR__ . '/numerador_comum.php';
 function instalacaoNumeroProjeto($pdo) {
-    $ano = date('y');
-    $ultima = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto' FOR UPDATE")->fetchColumn();
-    $n = ($ultima && substr($ultima, 0, 2) === $ano) ? (int)$ultima + 1 : (int)($ano . '0100');
-    if ($n < (int)($ano . '0100')) $n = (int)($ano . '0100');
-    $n = (string)$n;
-    $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?")->execute([$n, $n]);
-    return $n;
+    return numeroProjetoReservar($pdo);
 }
 
 // Todas as obras/instalações (para o seletor, filtrado por cliente no browser)

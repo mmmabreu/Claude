@@ -9,6 +9,8 @@ if (!isset($_SESSION['user_id'])) {
 
 require_once 'db.php';
 
+require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
+
 // Verificação do ficheiro de funções para o Log
 if (file_exists('functions.php')) {
     require_once 'functions.php';
@@ -203,17 +205,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_confirmar_duplica
             if (!$orig) throw new Exception("Orçamento original não encontrado.");
 
             // 2. Gerar Novo Número de Referência
-            $ano_atual_curto = date('y');
-            $stmt_ref = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-            $ultima_ref = $stmt_ref->fetchColumn();
-
-            // REGRA DE OURO 6: numerador global AA + sequência, mínimo AA0100
-            $minimo_ano = (int)($ano_atual_curto . "0100");
-            if ($ultima_ref && substr($ultima_ref, 0, 2) === $ano_atual_curto) {
-                $novo_numero = (string)max((int)$ultima_ref + 1, $minimo_ano);
-            } else {
-                $novo_numero = (string)$minimo_ano;
-            }
+            // REGRA DE OURO 6: numerador global (numerador_comum.php) — reserva o número seguinte
+            $novo_numero = numeroProjetoReservar($pdo);
             // Nunca repetir um número já usado (orçamentos ou obras), mesmo que o contador esteja atrasado
             $st_usado = $pdo->prepare("SELECT (SELECT COUNT(*) FROM orcamentos WHERE numero_orcamento = ?) + (SELECT COUNT(*) FROM obras WHERE referencia_obra = ?)");
             for ($tent = 0; $tent < 1000; $tent++) {
@@ -242,9 +235,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['btn_confirmar_duplica
             ]);
             $novo_id = $pdo->lastInsertId();
 
-            // Atualiza Configuração Global
-            $stmt_seq = $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?");
-            $stmt_seq->execute([$novo_numero, $novo_numero]);
+            // Atualiza o numerador global (se saltou números já usados; nunca anda para trás)
+            numeroProjetoConfirmar($pdo, $novo_numero);
 
             // 4. Copiar Itens (pela ordem em que estão no orçamento original)
             $stmt_itens = $pdo->prepare("SELECT * FROM orcamento_itens WHERE orcamento_id = ? ORDER BY id ASC");

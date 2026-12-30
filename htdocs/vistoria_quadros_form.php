@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
 
 // REGRA DE OURO 1: Validação de sessão
 if (!isset($_SESSION['user_id'])) { header("Location: index.php"); exit; }
@@ -105,10 +106,8 @@ if ($modo_editar) {
     $stmt_linhas->execute([$id]);
     $linhas_vistoria = $stmt_linhas->fetchAll(PDO::FETCH_ASSOC);
 } else {
-    $ano_atual_curto = date('y');
-    $stmt_ref = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-    $ultima_ref = $stmt_ref->fetchColumn();
-    $referencia_gerada = ($ultima_ref && substr($ultima_ref, 0, 2) === $ano_atual_curto) ? (string)((int)$ultima_ref + 1) : $ano_atual_curto . "0100";
+    // REGRA DE OURO 6: número sugerido (só fica gasto ao gravar — numerador_comum.php)
+    $referencia_gerada = numeroProjetoSugerido($pdo);
 
     $titulo_pagina = "Nova Vistoria de Quadros";
     $doc = ['referencia' => $referencia_gerada, 'data_vistoria' => date('Y-m-d'), 'observacoes_gerais' => '', 'resistencia_terra' => ''];
@@ -166,11 +165,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute([$_POST['data_vistoria'], $id_cliente_final, $_POST['nome_obra'], $_POST['morada_obra'], $resistencia_terra_post, $obs_gerais_post, $id]);
             $id_atual = $id;
         } else {
+            // REGRA DE OURO 6: confirma o número no momento de gravar (se outra pessoa já o usou, leva o seguinte)
+            $_POST['referencia'] = numeroProjetoConfirmar($pdo, $_POST['referencia'] ?? '', $_POST['numero_sugerido'] ?? null);
             $stmt = $pdo->prepare("INSERT INTO vistorias_quadros (referencia, data_vistoria, id_cliente, nome_obra, morada_obra, resistencia_terra, observacoes_gerais) VALUES (?, ?, ?, ?, ?, ?, ?)");
             $stmt->execute([$_POST['referencia'], $_POST['data_vistoria'], $id_cliente_final, $_POST['nome_obra'], $_POST['morada_obra'], $resistencia_terra_post, $obs_gerais_post]);
             $id_atual = $pdo->lastInsertId();
-
-            $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?")->execute([$_POST['referencia'], $_POST['referencia']]);
         }
 
         // Processar Linhas (Quadros) COM OS VALORES DE FASES, DIFERENCIAL E FOTOGRAFIAS
@@ -346,7 +345,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="card">
                 <h2><i class="fa-solid fa-building"></i> Cliente e Localização</h2>
                 <div class="form-grid">
-                    <div class="form-group"><label>Referência Nº</label><input type="text" name="referencia" value="<?= htmlspecialchars($doc['referencia']) ?>" readonly style="background:#fdfdfd; font-weight:bold; color:#e67e22;"></div>
+                    <div class="form-group"><label>Referência Nº</label><input type="text" name="referencia" value="<?= htmlspecialchars($doc['referencia']) ?>" readonly style="background:#fdfdfd; font-weight:bold; color:#e67e22;"><?= !$modo_editar ? numeroProjetoCampoSugerido($referencia_gerada ?? '') : '' ?></div>
                     <div class="form-group"><label>Data da Vistoria</label><input type="date" name="data_vistoria" value="<?= htmlspecialchars($doc['data_vistoria']) ?>" required></div>
                     <div class="form-group">
                         <label>Cliente *</label>

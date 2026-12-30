@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
 require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 require_once 'functions.php';
 require_once 'instalacao_comum.php';   // instalações: morada / código postal / concelho
@@ -109,14 +110,8 @@ if ($modo_editar) {
         $camaras_view = json_decode($doc['camaras_json'] ?? '[]', true) ?: [];
     }
 } else {
-    $ano_atual_curto = date('y');
-    $stmt_ref = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-    $ultima_ref = $stmt_ref->fetchColumn();
-    if ($ultima_ref && substr($ultima_ref, 0, 2) === $ano_atual_curto) {
-        $referencia_gerada = (string)((int)$ultima_ref + 1);
-    } else {
-        $referencia_gerada = $ano_atual_curto . "0100";
-    }
+    // REGRA DE OURO 6: número previsto (só é gasto ao gravar — numerador_comum.php)
+    $referencia_gerada = numeroProjetoSugerido($pdo);
     $titulo_pagina = "Nova Instalação CCTV";
     $doc = ['referencia_termo' => $referencia_gerada, 'data_emissao' => date('Y-m-d'), 'dominio_valor' => '50.00'];
 

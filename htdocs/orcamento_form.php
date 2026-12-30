@@ -6,6 +6,7 @@ error_reporting(E_ALL);
 
 session_start();
 require_once 'db.php';
+require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
 require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO 1: Validação de sessão
@@ -245,21 +246,9 @@ if ($modo_editar) {
     }
     $titulo_pagina = "Editar Orçamento #" . $orcamento['numero_orcamento'];
 } else {
-    $ano_atual_curto = date('y');
-    $numero_orcamento_gerado = $ano_atual_curto . "0100";
-
-    try {
-        $stmt_ref = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-        if ($stmt_ref) {
-            $ultima_ref = $stmt_ref->fetchColumn();
-            if ($ultima_ref && substr($ultima_ref, 0, 2) === $ano_atual_curto) {
-                $numero_orcamento_gerado = (string)((int)$ultima_ref + 1);
-                if ((int)$numero_orcamento_gerado < (int)($ano_atual_curto . "0100")) {
-                    $numero_orcamento_gerado = $ano_atual_curto . "0100";
-                }
-            }
-        }
-    } catch (Exception $e) {}
+    // REGRA DE OURO 6: número sugerido (só fica gasto ao gravar — numerador_comum.php)
+    $numero_orcamento_gerado = numeroProjetoSugerido($pdo);
+    $numero_sugerido_novo = $numero_orcamento_gerado;
 
     $import_vistoria_auto = filter_input(INPUT_GET, 'import_vistoria', FILTER_VALIDATE_INT) ?: 0;
 
@@ -528,6 +517,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Orçamento complementar? (fica ligado à obra do orçamento de origem — não cria nem apaga obras)
         $id_pai_grav = $modo_editar ? (int)($orcamento['id_orcamento_pai'] ?? 0) : (int)($orc_pai_novo['id'] ?? 0);
         $e_complementar = $id_pai_grav > 0;
+        // REGRA DE OURO 6: confirma o número do orçamento novo no momento de gravar (os complementares têm número próprio)
+        if (!$modo_editar && !$e_complementar) {
+            $_POST['numero_orcamento'] = numeroProjetoConfirmar($pdo, $_POST['numero_orcamento'] ?? '', $_POST['numero_sugerido'] ?? null);
+        }
         $data_limite = empty($_POST['data_limite_entrega']) ? null : $_POST['data_limite_entrega'];
 
         if ($modo_editar) {
@@ -597,14 +590,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             $orcamento_id_atual = $pdo->lastInsertId();
 
-            $numero_orcam_inserido = $_POST['numero_orcamento'];
-            $stmt_curr = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'");
-            $curr_val = $stmt_curr->fetchColumn();
-
-            if (!$e_complementar && ctype_digit((string)$numero_orcam_inserido) && (int)$numero_orcam_inserido > (int)$curr_val) {
-                $stmt_seq = $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?");
-                $stmt_seq->execute([$numero_orcam_inserido, $numero_orcam_inserido]);
-            }
 
             if ($e_complementar) {
                 $pdo->prepare("UPDATE orcamentos SET id_orcamento_pai = ? WHERE id = ?")->execute([$id_pai_grav, $orcamento_id_atual]);
@@ -1261,7 +1246,7 @@ $nao_inclui_finais = isset($_POST['nao_inclui_linha']) ? $_POST['nao_inclui_linh
             <div class="card">
                 <h2><i class="fa-solid fa-circle-info"></i> Informação Geral</h2>
                 <div class="form-grid">
-                    <div class="form-group"><label>Nº Orçamento (Referência)</label><input type="text" name="numero_orcamento" value="<?= htmlspecialchars($_POST['numero_orcamento'] ?? '') ?>" readonly style="background:#fef2f2; color:#ef4444; border-color:#fecaca; font-weight:800;"></div>
+                    <div class="form-group"><label>Nº Orçamento (Referência)</label><input type="text" name="numero_orcamento" value="<?= htmlspecialchars($_POST['numero_orcamento'] ?? '') ?>" readonly style="background:#fef2f2; color:#ef4444; border-color:#fecaca; font-weight:800;"><?= (!$modo_editar && empty($orc_pai_novo)) ? numeroProjetoCampoSugerido($numero_sugerido_novo ?? '') : '' ?></div>
                     <div class="form-group"><label>Data Emissão</label><input type="date" name="data" id="data_emissao" value="<?= htmlspecialchars($_POST['data'] ?? '') ?>" onchange="updateValidade()" required></div>
                     <div class="form-group"><label>Validade</label><select id="prazo_select" name="prazo_select" onchange="updateValidade()" required><option value="15" <?= (isset($_POST['prazo_select']) && $_POST['prazo_select'] == 15) ? 'selected' : '' ?>>15 Dias</option><option value="30" <?= (!isset($_POST['prazo_select']) || $_POST['prazo_select'] == 30) ? 'selected' : 'selected' ?>>30 Dias</option><option value="60" <?= (isset($_POST['prazo_select']) && $_POST['prazo_select'] == 60) ? 'selected' : '' ?>>60 Dias</option></select></div>
                     <div class="form-group"><label>Prazo de Validade</label><input type="date" name="data_validade_final" id="data_validade_final" value="<?= htmlspecialchars($_POST['data_validade_final'] ?? '') ?>" readonly style="background:var(--light-bg); color:var(--gray);" required></div>

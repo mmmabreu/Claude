@@ -158,17 +158,9 @@ function caJuntarExtra($pdo, $chave, $valor, $base) {
 
 // Número único partilhado (visita → orçamento → obra → termo). Formato AA + sequência, mínimo AA0100.
 if (!function_exists('gerarNumeroProjeto')) {
+    require_once __DIR__ . '/numerador_comum.php';
     function gerarNumeroProjeto($pdo) {
-        $ano = date('y');
-        $ultima = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto'")->fetchColumn();
-        if ($ultima && substr($ultima, 0, 2) === $ano) {
-            $n = (string)((int)$ultima + 1);
-            if ((int)$n < (int)($ano . '0100')) $n = $ano . '0100';
-        } else {
-            $n = $ano . '0100';
-        }
-        $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('ultimo_numero_projeto', ?) ON DUPLICATE KEY UPDATE valor = ?")->execute([$n, $n]);
-        return $n;
+        return numeroProjetoReservar($pdo);   // numerador_comum.php
     }
 }
 

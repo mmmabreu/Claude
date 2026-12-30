@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
 require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO 1: Validação de sessão
@@ -94,17 +95,8 @@ if (isset($_GET['ajax_get_termo'])) {
     exit;
 }
 
-// --- LÓGICA DO NUMERADOR GLOBAL (Regra de Ouro) ---
-$ano = date('y');
-$stmt_ref_config = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave = 'ultimo_numero_projeto' LIMIT 1");
-$stmt_ref_config->execute();
-$ultima_ref_config = $stmt_ref_config->fetchColumn();
-
-if ($ultima_ref_config && substr($ultima_ref_config, 0, 2) === $ano) {
-    $referencia_termo_gerada = (string)((int)$ultima_ref_config + 1);
-} else {
-    $referencia_termo_gerada = $ano . "0100";
-}
+// REGRA DE OURO 6: número sugerido (só fica gasto ao gravar — numerador_comum.php)
+$referencia_termo_gerada = numeroProjetoSugerido($pdo);
 
 // --- CARREGAR DADOS ---
 $dados = ['id_cliente'=>'','id_obra'=>'','referencia_termo'=>$referencia_termo_gerada,'numero_chamado'=>'','data_vistoria'=>date('Y-m-d'),'tecnico'=>$_SESSION['nome'], 'reparacao_possivel' => 'Sim'];
@@ -146,15 +138,14 @@ if (isset($_GET['ajax_save'])) {
         }
 
         $referencia_final = $_POST['referencia_termo'];
+        // REGRA DE OURO 6: registo novo → confirma o número no momento de gravar (o da obra fica igual)
+        if (!$modo_editar) $referencia_final = numeroProjetoConfirmar($pdo, $referencia_final, $_POST['numero_sugerido'] ?? null);
         $id_obra = $_POST['id_obra'];
 
         if ($id_obra === 'nova' || $_POST['id_cliente'] === 'novo') {
             $sql_obra = "INSERT INTO obras (id_cliente, nome, referencia_obra, estado) VALUES (?, ?, ?, 'Em Curso')";
             $pdo->prepare($sql_obra)->execute([$id_cliente, $_POST['nova_obra_nome'], $referencia_final]);
             $id_obra = $pdo->lastInsertId();
-
-            // Atualizar o numerador global nas configurações
-            $pdo->prepare("UPDATE configuracoes SET valor = ? WHERE chave = 'ultimo_numero_projeto'")->execute([$referencia_final]);
         }
 
         // --- EQUIPAMENTOS (numerados pela ordem) + FOTOS DE CADA EQUIPAMENTO ---
@@ -334,7 +325,7 @@ $obras = $pdo->query("SELECT id, id_cliente, nome, referencia_obra, (SELECT c_r.
                 <div class="form-grid">
                     <div class="form-group">
                         <label>Referência Interna (ID Unico)</label>
-                        <input type="text" name="referencia_termo" value="<?= htmlspecialchars($dados['referencia_termo']) ?>" readonly>
+                        <input type="text" name="referencia_termo" value="<?= htmlspecialchars($dados['referencia_termo']) ?>" readonly><?= !$modo_editar ? numeroProjetoCampoSugerido($referencia_termo_gerada ?? '') : '' ?>
                     </div>
                     <div class="form-group">
                         <label>Data da Vistoria *</label>
