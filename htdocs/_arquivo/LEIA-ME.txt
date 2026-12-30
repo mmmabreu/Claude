@@ -6,3 +6,9 @@ Nada foi apagado: para recuperar uma página, copiar o ficheiro .txt para a past
 - topbar.php                   → cabeçalho antigo (substituído por header.php)
 - min_mab.png, min_psp2.png    → cópias reduzidas antigas do logótipo e do selo da PSP. Os PDF passaram a
                                  criar estas cópias em imagens/pdf_cache/ (pdf_comum.php), por isso já não são usadas
+
+Arquivadas também em 30/12/2026 (nenhuma página ligava a elas):
+- jdias_listagens.php          → listagens antigas da J. Dias (substituídas pelas páginas jdias_*)
+- manual_cctv.php              → manual CCTV antigo em HTML (substituído por termo_cctv_manual_pdf.php)
+- pesquisa_artigos.php         → pesquisa de artigos antiga, sem uso
+- gerar_ics.php                → sobra de outra aplicação (tabelas malu_*); não pedia sessão
