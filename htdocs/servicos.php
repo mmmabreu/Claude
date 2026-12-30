@@ -601,7 +601,7 @@ function renderizarTabela($servicos_lista) {
         </div>
     </div>
     <script>
-        const OBRAS_CONV = <?= json_encode(array_map(fn($o) => ['id' => (int)$o['id'], 'c' => (int)$o['id_cliente'], 't' => obraRotulo($o['referencia_obra'] ?? '', $o['cliente_nome'] ?? '', $o['nome']) . ($o['estado'] === 'Concluída' ? ' (concluída)' : '')], $obras_conv), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const OBRAS_CONV = <?= json_encode(array_map(fn($o) => ['id' => (int)$o['id'], 'c' => (int)$o['id_cliente'], 't' => obraRotulo($o['referencia_obra'] ?? '', $o['cliente_nome'] ?? '', $o['nome']) . ($o['estado'] === 'Concluída' ? ' (concluída)' : '')], $obras_conv), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?: '[]' ?>;   // nunca parte o script (nome com carácter estranho)
         function abrirModalConverter(ids, idCliente) {
             document.getElementById('display_conv_txt').innerText = ids.length === 1 ? 'O serviço #' + ids[0] : 'Os ' + ids.length + ' serviços selecionados (#' + ids.join(', #') + ')';
             document.getElementById('input_converter_ids').value = ids.join(',');
