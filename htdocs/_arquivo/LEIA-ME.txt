@@ -12,3 +12,5 @@ Arquivadas também em 30/12/2026 (nenhuma página ligava a elas):
 - manual_cctv.php              → manual CCTV antigo em HTML (substituído por termo_cctv_manual_pdf.php)
 - pesquisa_artigos.php         → pesquisa de artigos antiga, sem uso
 - gerar_ics.php                → sobra de outra aplicação (tabelas malu_*); não pedia sessão
+- malu_limpar.php             → limpeza das tabelas malu_ (já usada, 30/12/2026). As tabelas apagadas estão
+                                 guardadas na tabela arquivo_tabelas_apagadas (estrutura em criar_sql, linhas em dados_json)
