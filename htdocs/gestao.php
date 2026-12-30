@@ -1,7 +1,8 @@
 <?php
 session_start();
 require_once 'db.php';
-require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
+require_once 'obra_rotulo_comum.php';
+require_once 'servicos_comum.php';      // custo dos materiais dos serviços   // obras nas listas: nº | cliente | obra (com pesquisa)
 
 // REGRA DE OURO: Funções centralizadas
 require_once 'functions.php';
@@ -253,12 +254,12 @@ if (!$obra_selecionada) {
 }
 
 // --- SERVIÇOS (só na página inicial): resumo do período e serviços por faturar ---
-// Custo de cada serviço = horas (h1 + h2) × €/h de cada técnico (utilizadores.valor_hora) + refeições.
-// Os materiais dos serviços não têm preço gravado, por isso não entram no custo.
+// Custo de cada serviço = horas (h1 + h2) × €/h de cada técnico (utilizadores.valor_hora) + refeições + materiais (qtd × €/un. sem IVA).
+// Resultado = valor faturado (sem IVA) − custo, só nos serviços faturados que têm o valor preenchido.
 $srv_periodos = ['mes' => 'Este mês', 'mes_ant' => 'Mês anterior', 'ano' => 'Este ano', 'todos' => 'Tudo'];
 $srv_periodo = $_GET['srv_periodo'] ?? 'mes';
 if (!isset($srv_periodos[$srv_periodo])) $srv_periodo = 'mes';
-$srv_resumo = ['n' => 0, 'realizado' => 0, 'faturado' => 0, 'garantia' => 0, 'remoto' => 0, 'horas' => 0.0, 'custo' => 0.0];
+$srv_resumo = ['n' => 0, 'realizado' => 0, 'faturado' => 0, 'garantia' => 0, 'remoto' => 0, 'horas' => 0.0, 'custo' => 0.0, 'materiais' => 0.0, 'valor_faturado' => 0.0, 'custo_faturados' => 0.0, 'fat_sem_valor' => 0];
 $srv_por_faturar = [];
 $srv_por_cliente = [];
 $erro_servicos = false;
@@ -272,13 +273,13 @@ function gestaoHorasServico($s) {
 if (!$obra_selecionada) {
     try {
         $sql_srv = "SELECT s.id, s.data_servico, s.h1_entrada, s.h1_saida, s.h2_entrada, s.h2_saida, s.em_garantia, s.faturado, s.assistencia_remota,
-                           s.custo_refeicao_1, s.custo_refeicao_2, s.colaborador_2, s.trabalho_realizado, s.id_cliente,
+                           s.custo_refeicao_1, s.custo_refeicao_2, s.colaborador_2, s.trabalho_realizado, s.id_cliente, s.materiais, s.valor_faturado,
                            c.nome AS cliente_nome, u1.valor_hora AS vh1, u2.valor_hora AS vh2, u1.nome AS colab1_nome, u2.nome AS colab2_nome
                     FROM servicos s
                     LEFT JOIN clientes c ON c.id = s.id_cliente
                     LEFT JOIN utilizadores u1 ON u1.id = s.colaborador_1
                     LEFT JOIN utilizadores u2 ON u2.id = s.colaborador_2";
-        $custoSrv = function ($s, $h) { return $h * ((float)$s['vh1'] + (!empty($s['colaborador_2']) ? (float)$s['vh2'] : 0)) + (float)$s['custo_refeicao_1'] + (float)$s['custo_refeicao_2']; };
+        $custoSrv = function ($s, $h) { return $h * ((float)$s['vh1'] + (!empty($s['colaborador_2']) ? (float)$s['vh2'] : 0)) + (float)$s['custo_refeicao_1'] + (float)$s['custo_refeicao_2'] + servicosCustoMateriais($s); };
         // Resumo do período escolhido
         $w = ''; $p = [];
         if ($srv_periodo === 'mes') { $w = " WHERE s.data_servico BETWEEN ? AND ?"; $p = [date('Y-m-01'), date('Y-m-t')]; }
@@ -289,9 +290,14 @@ if (!$obra_selecionada) {
             $h = gestaoHorasServico($s_r); $cu = $custoSrv($s_r, $h);
             $est = !empty($s_r['em_garantia']) ? 'garantia' : (!empty($s_r['faturado']) ? 'faturado' : 'realizado');
             $srv_resumo['n']++; $srv_resumo[$est]++; $srv_resumo['horas'] += $h; $srv_resumo['custo'] += $cu;
+            $srv_resumo['materiais'] += servicosCustoMateriais($s_r);
+            $tem_valor = ($est === 'faturado' && $s_r['valor_faturado'] !== null);
+            if ($tem_valor) { $srv_resumo['valor_faturado'] += (float)$s_r['valor_faturado']; $srv_resumo['custo_faturados'] += $cu; }
+            elseif ($est === 'faturado') $srv_resumo['fat_sem_valor']++;
             if (!empty($s_r['assistencia_remota'])) $srv_resumo['remoto']++;
             $nc = trim((string)$s_r['cliente_nome']) ?: 'Sem cliente';
-            if (!isset($srv_por_cliente[$nc])) $srv_por_cliente[$nc] = ['n' => 0, 'horas' => 0.0, 'custo' => 0.0, 'por_faturar' => 0];
+            if (!isset($srv_por_cliente[$nc])) $srv_por_cliente[$nc] = ['n' => 0, 'horas' => 0.0, 'custo' => 0.0, 'por_faturar' => 0, 'faturado' => 0.0, 'resultado' => null];
+            if ($tem_valor) { $srv_por_cliente[$nc]['faturado'] += (float)$s_r['valor_faturado']; $srv_por_cliente[$nc]['resultado'] = ($srv_por_cliente[$nc]['resultado'] ?? 0) + (float)$s_r['valor_faturado'] - $cu; }
             $srv_por_cliente[$nc]['n']++; $srv_por_cliente[$nc]['horas'] += $h; $srv_por_cliente[$nc]['custo'] += $cu;
             if ($est === 'realizado') $srv_por_cliente[$nc]['por_faturar']++;
         }
@@ -1380,20 +1386,25 @@ $mes_mapa_seguinte = date('Y-m', strtotime('+1 month', $timestamp_mes_mapa));
                         <div><span>Faturados</span><strong style="color:#27ae60;"><?= $srv_resumo['faturado'] ?></strong></div>
                         <div><span>Garantia</span><strong style="color:#e67e22;"><?= $srv_resumo['garantia'] ?></strong></div>
                         <div><span>Horas</span><strong><?= formatHoras($srv_resumo['horas']) ?></strong></div>
-                        <div><span>Custo (mão de obra + refeições)</span><strong style="color:#c0392b;"><?= formatNumberToPT($srv_resumo['custo']) ?> €</strong></div>
+                        <div><span>Custo total</span><strong style="color:#c0392b;"><?= formatNumberToPT($srv_resumo['custo']) ?> €</strong><small>dos quais materiais <?= formatNumberToPT($srv_resumo['materiais']) ?> €</small></div>
+                        <div><span>Valor faturado (s/IVA)</span><strong style="color:#27ae60;"><?= formatNumberToPT($srv_resumo['valor_faturado']) ?> €</strong><?php if ($srv_resumo['fat_sem_valor']): ?><small style="color:#e67e22;"><?= $srv_resumo['fat_sem_valor'] ?> faturado(s) sem valor</small><?php endif; ?></div>
+                        <?php $srv_res = $srv_resumo['valor_faturado'] - $srv_resumo['custo_faturados']; ?>
+                        <div><span>Resultado (faturados)</span><strong style="color:<?= $srv_res >= 0 ? '#27ae60' : '#c0392b' ?>;"><?= formatNumberToPT($srv_res) ?> €</strong><small>faturado − custo desses serviços</small></div>
                     </div>
 
                     <?php if ($srv_por_cliente): ?>
                     <h3 class="srv-sub">Por cliente (<?= htmlspecialchars(mb_strtolower($srv_periodos[$srv_periodo])) ?>)</h3>
                     <div class="h-tabela"><table>
-                        <thead><tr><th>Cliente</th><th class="num">Serviços</th><th class="num">Por faturar</th><th class="num">Horas</th><th class="num">Custo</th></tr></thead>
+                        <thead><tr><th>Cliente</th><th class="num">Serviços</th><th class="num">Por faturar</th><th class="num">Horas</th><th class="num">Custo</th><th class="num">Faturado</th><th class="num">Resultado</th></tr></thead>
                         <tbody>
                         <?php foreach ($srv_por_cliente as $nc => $pc): ?>
                             <tr><td data-label="Cliente"><strong><?= htmlspecialchars($nc) ?></strong></td>
                                 <td data-label="Serviços" class="num"><?= $pc['n'] ?></td>
                                 <td data-label="Por faturar" class="num"><?= $pc['por_faturar'] ? '<strong style="color:#b32a2a;">' . $pc['por_faturar'] . '</strong>' : '<span class="h-nd">0</span>' ?></td>
                                 <td data-label="Horas" class="num"><?= formatHoras($pc['horas']) ?></td>
-                                <td data-label="Custo" class="num"><?= formatNumberToPT($pc['custo']) ?> €</td></tr>
+                                <td data-label="Custo" class="num"><?= formatNumberToPT($pc['custo']) ?> €</td>
+                                <td data-label="Faturado" class="num"><?= $pc['faturado'] ? formatNumberToPT($pc['faturado']) . ' €' : '<span class="h-nd">—</span>' ?></td>
+                                <td data-label="Resultado" class="num"><?php if ($pc['resultado'] === null): ?><span class="h-nd">—</span><?php else: ?><strong style="color:<?= $pc['resultado'] >= 0 ? '#27ae60' : '#c0392b' ?>;"><?= formatNumberToPT($pc['resultado']) ?> €</strong><?php endif; ?></td></tr>
                         <?php endforeach; ?>
                         </tbody>
                     </table></div>
@@ -1422,7 +1433,7 @@ $mes_mapa_seguinte = date('Y-m', strtotime('+1 month', $timestamp_mes_mapa));
                         </tbody>
                     </table></div>
                     <?php endif; ?>
-                    <p class="h-nota">Custo = horas × €/h de cada técnico + refeições (os materiais dos serviços não têm preço gravado). <a href="servicos.php">Abrir a lista de serviços</a>.</p>
+                    <p class="h-nota">Custo = horas × €/h de cada técnico + refeições + materiais (qtd × €/un. sem IVA). Resultado = valor faturado (sem IVA) − custo, só nos serviços faturados com o valor preenchido. <a href="servicos.php">Abrir a lista de serviços</a>.</p>
                 <?php endif; ?>
             </div>
             <style>

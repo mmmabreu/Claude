@@ -312,15 +312,36 @@ if (!empty($materiais)) {
     $pdf->SetFillColor(241, 242, 246);
     $pdf->SetDrawColor(220, 220, 220);
     
-    // Cabeçalho da Tabela
-    $pdf->Cell(160, 6, pt('Descrição'), 'B,T', 0, 'L', true);
-    $pdf->Cell(30, 6, pt('Quantidade'), 'B,T', 1, 'C', true);
+    // Cabeçalho da Tabela (na versão completa, com preços sem IVA)
+    $eur = fn($v) => number_format((float)$v, 2, ',', '.') . ' ' . chr(128);
+    if ($is_admin_view) {
+        $pdf->Cell(110, 6, pt('Descrição'), 'B,T', 0, 'L', true);
+        $pdf->Cell(25, 6, pt('Quantidade'), 'B,T', 0, 'C', true);
+        $pdf->Cell(25, 6, pt('€/un. s/IVA'), 'B,T', 0, 'R', true);
+        $pdf->Cell(30, 6, pt('Total'), 'B,T', 1, 'R', true);
+    } else {
+        $pdf->Cell(160, 6, pt('Descrição'), 'B,T', 0, 'L', true);
+        $pdf->Cell(30, 6, pt('Quantidade'), 'B,T', 1, 'C', true);
+    }
 
     // Linhas da Tabela
     $pdf->SetFont('Arial', '', 9);
     foreach ($materiais as $m) {
-        $pdf->Cell(160, 6, pt($m['desc']), 'B', 0, 'L');
-        $pdf->Cell(30, 6, pt($m['qtd']), 'B', 1, 'C');
+        if ($is_admin_view) {
+            $q_m = servicosNumero($m['qtd'] ?? ''); $p_m = servicosNumero($m['preco'] ?? '');
+            $pdf->Cell(110, 6, pt($m['desc']), 'B', 0, 'L');
+            $pdf->Cell(25, 6, pt($m['qtd']), 'B', 0, 'C');
+            $pdf->Cell(25, 6, $p_m !== null ? $eur($p_m) : '-', 'B', 0, 'R');
+            $pdf->Cell(30, 6, ($p_m !== null && $q_m !== null) ? $eur($q_m * $p_m) : '-', 'B', 1, 'R');
+        } else {
+            $pdf->Cell(160, 6, pt($m['desc']), 'B', 0, 'L');
+            $pdf->Cell(30, 6, pt($m['qtd']), 'B', 1, 'C');
+        }
+    }
+    if ($is_admin_view) {
+        $pdf->SetFont('Arial', 'B', 9);
+        $pdf->Cell(160, 6, pt('Total dos materiais (sem IVA)'), 0, 0, 'R');
+        $pdf->Cell(30, 6, $eur(servicosCustoMateriais($servico)), 0, 1, 'R');
     }
     $pdf->Ln(5);
 }
@@ -440,7 +461,8 @@ if ($is_admin_view) {
     $pdf->SetTextColor(39, 174, 96);
     if ($servico['faturado']) {
         $data_fat = date('d/m/Y', strtotime($servico['fatura_data']));
-        $pdf->Cell(0, 6, pt('• Faturado ao Cliente: ' . $servico['fatura_num'] . ' em ' . $data_fat), 0, 1, 'L');
+        $pdf->Cell(0, 6, pt('• Faturado ao Cliente: ' . $servico['fatura_num'] . ' em ' . $data_fat
+            . (isset($servico['valor_faturado']) && $servico['valor_faturado'] !== null ? ' — ' . number_format((float)$servico['valor_faturado'], 2, ',', '.') . ' € (sem IVA)' : '')), 0, 1, 'L');
     } else {
         $pdf->SetTextColor(127, 140, 141);
         $pdf->Cell(0, 6, pt('• Serviço ainda não faturado ao cliente.'), 0, 1, 'L');

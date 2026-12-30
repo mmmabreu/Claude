@@ -11,11 +11,30 @@ function servicosMigrar($pdo) {
     if ($feito) return;
     $feito = true;
     try {
-        $cols = ['fotos' => "TEXT NULL", 'assistencia_remota' => "TINYINT(1) NOT NULL DEFAULT 0"];
+        $cols = ['fotos' => "TEXT NULL", 'assistencia_remota' => "TINYINT(1) NOT NULL DEFAULT 0",
+                 'valor_faturado' => "DECIMAL(10,2) NULL DEFAULT NULL"];   // valor da fatura ao cliente (sem IVA)
         foreach ($cols as $c => $def) {
             if (!$pdo->query("SHOW COLUMNS FROM servicos LIKE '$c'")->fetch()) $pdo->exec("ALTER TABLE servicos ADD COLUMN $c $def");
         }
     } catch (Exception $e) { error_log('servicos_comum.php (migrar): ' . $e->getMessage()); }
+}
+
+// Número decimal escrito em PT ("1.234,50", "12,5") ou com ponto → float; vazio → null
+function servicosNumero($v) {
+    $v = trim((string)$v);
+    if ($v === '') return null;
+    if (strpos($v, ',') !== false) $v = str_replace(['.', ','], ['', '.'], $v);
+    return is_numeric($v) ? (float)$v : null;
+}
+// Custo dos materiais de um serviço = soma de quantidade × preço unitário (sem IVA) de cada linha
+function servicosCustoMateriais($servico) {
+    $m = is_array($servico) ? json_decode((string)($servico['materiais'] ?? '[]'), true) : null;
+    $t = 0.0;
+    foreach (is_array($m) ? $m : [] as $l) {
+        $q = servicosNumero($l['qtd'] ?? ''); $p = servicosNumero($l['preco'] ?? '');
+        if ($q !== null && $p !== null) $t += $q * $p;
+    }
+    return $t;
 }
 
 // Cópia do serviço antes de o alterar / apagar (CREATE TABLE fora de transações: faz commit implícito)

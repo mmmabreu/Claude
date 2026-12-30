@@ -139,7 +139,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$post_grande_demais) {
         $materiais = [];
         if (isset($_POST['mat_desc']) && is_array($_POST['mat_desc'])) {
             foreach ($_POST['mat_desc'] as $k => $v) {
-                if (trim($v) !== '') $materiais[] = ['desc' => trim($v), 'qtd' => trim($_POST['mat_qtd'][$k] ?? '')];
+                if (trim($v) === '') continue;
+                $linha_m = ['desc' => trim($v), 'qtd' => trim($_POST['mat_qtd'][$k] ?? '')];
+                // Preço unitário sem IVA (só a administração o vê e altera; para os outros vai escondido e mantém-se)
+                $preco_m = servicosNumero($_POST['mat_preco'][$k] ?? '');
+                if ($preco_m !== null) $linha_m['preco'] = round($preco_m, 4);
+                $materiais[] = $linha_m;
             }
         }
         $faturas = [];
@@ -165,6 +170,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$post_grande_demais) {
         $faturado = (!empty($_POST['has_faturacao'])) ? 1 : 0;
         $fatura_num = ($faturado && !empty($_POST['fatura_num'])) ? trim($_POST['fatura_num']) : null;
         $fatura_data = ($faturado && !empty($_POST['fatura_data'])) ? $_POST['fatura_data'] : null;
+        // Valor faturado ao cliente (sem IVA): só a administração altera; para os outros mantém-se o que estava
+        if ($is_admin) {
+            $valor_faturado = $faturado ? servicosNumero($_POST['valor_faturado'] ?? '') : null;
+            if ($valor_faturado !== null && $valor_faturado < 0) throw new Exception("O valor faturado não pode ser negativo.");
+        } else {
+            $valor_faturado = $modo_editar ? ($servico['valor_faturado'] ?? null) : null;
+        }
 
         // --- FOTOGRAFIAS ---
         // Só se retiram fotos que pertencem a este serviço (o nome vem do browser: nunca se usa um caminho)
@@ -201,9 +213,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$post_grande_demais) {
                 $id_cliente, $_POST['colaborador_1'], $colab2, $_POST['data_servico'], $_POST['h1_entrada'], $_POST['h1_saida'],
                 $h2_ent, $h2_sai, $morada, $cp, trim($_POST['trabalho_realizado'] ?? ''),
                 json_encode($materiais, JSON_UNESCAPED_UNICODE), json_encode($faturas, JSON_UNESCAPED_UNICODE),
-                $garantia, $custo_ref_1, $custo_ref_2, $faturado, $fatura_num, $fatura_data, $fotos_json, $remoto_post, $id
+                $garantia, $custo_ref_1, $custo_ref_2, $faturado, $fatura_num, $fatura_data, $fotos_json, $remoto_post, $valor_faturado, $id
             ];
-            $sql_upd = "UPDATE servicos SET id_cliente=?, colaborador_1=?, colaborador_2=?, data_servico=?, h1_entrada=?, h1_saida=?, h2_entrada=?, h2_saida=?, morada=?, codigo_postal=?, trabalho_realizado=?, materiais=?, faturas=?, em_garantia=?, custo_refeicao_1=?, custo_refeicao_2=?, faturado=?, fatura_num=?, fatura_data=?, fotos=?, assistencia_remota=? WHERE id=?";
+            $sql_upd = "UPDATE servicos SET id_cliente=?, colaborador_1=?, colaborador_2=?, data_servico=?, h1_entrada=?, h1_saida=?, h2_entrada=?, h2_saida=?, morada=?, codigo_postal=?, trabalho_realizado=?, materiais=?, faturas=?, em_garantia=?, custo_refeicao_1=?, custo_refeicao_2=?, faturado=?, fatura_num=?, fatura_data=?, fotos=?, assistencia_remota=?, valor_faturado=? WHERE id=?";
             $pdo->prepare($sql_upd)->execute($dados);
             $servico_id_atual = $id;
         } else {
@@ -225,7 +237,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$post_grande_demais) {
         if ($avisos_fotos) $_SESSION['avisos_fotos_servico'] = $avisos_fotos;
 
         $redirect = $_POST['redirect_action'] ?? 'voltar';
-        if ($redirect === 'imprimir') {
+        if ($redirect === 'continuar') {
+            header("Location: servico_form.php?id=" . (int)$servico_id_atual . "&editado=1");
+        } elseif ($redirect === 'imprimir') {
             header("Location: servico_form.php?id=" . (int)$servico_id_atual . "&acao=imprimir");
         } elseif ($avisos_fotos) {
             header("Location: servico_form.php?id=" . (int)$servico_id_atual . "&editado=1");
@@ -318,6 +332,10 @@ unset($_SESSION['avisos_fotos_servico']);
 
         .dyn-row { display: grid; grid-template-columns: 1fr 90px 40px; gap: 10px; margin-bottom: 10px; align-items: center; }
         .dyn-row-fat { grid-template-columns: 1fr 1fr 40px; }
+        .dyn-row-preco { grid-template-columns: 1fr 80px 95px 85px 40px; }
+        .mat-tot { font-size: 12px; font-weight: 700; color: #576574; text-align: right; white-space: nowrap; }
+        .mat-resumo { font-size: 12px; color: #7f8c8d; margin-top: 10px; text-align: right; }
+        @media (max-width: 768px) { .dyn-row-preco { grid-template-columns: 1fr 1fr 40px; } .dyn-row-preco input[name="mat_desc[]"] { grid-column: 1 / -1; } .dyn-row-preco .mat-tot { display: none; } }
         .btn-del { color: #e74c3c; background: none; border: none; cursor: pointer; font-size: 18px; padding: 5px; }
         .btn-add { background: #576574; color: #fff; border: none; padding: 8px 15px; border-radius: 6px; cursor: pointer; font-size: 14px; transition: 0.2s; display: inline-flex; align-items: center; justify-content: center; }
         .btn-add:hover { background: #2c3e50; }
@@ -598,14 +616,17 @@ unset($_SESSION['avisos_fotos_servico']);
                 <h2><i class="fa-solid fa-box"></i> Materiais Utilizados</h2>
                 <div id="wrap_mat">
                     <?php if ($modo_editar && !empty($materiais_db)): foreach ($materiais_db as $m): ?>
-                        <div class="dyn-row">
+                        <div class="dyn-row<?= $is_admin ? ' dyn-row-preco' : '' ?>">
                             <input type="text" name="mat_desc[]" value="<?= htmlspecialchars($m['desc'] ?? '') ?>">
-                            <input type="number" step="0.01" name="mat_qtd[]" value="<?= htmlspecialchars($m['qtd'] ?? '') ?>">
+                            <input type="number" step="0.01" name="mat_qtd[]" value="<?= htmlspecialchars($m['qtd'] ?? '') ?>" oninput="totalMateriais()">
+                            <input type="<?= $is_admin ? 'number' : 'hidden' ?>" step="0.01" min="0" name="mat_preco[]" class="mat-preco" placeholder="€/un." title="Preço unitário sem IVA" value="<?= isset($m['preco']) ? htmlspecialchars((string)$m['preco']) : '' ?>" oninput="totalMateriais()">
+                            <?php if ($is_admin): ?><span class="mat-tot"></span><?php endif; ?>
                             <button type="button" class="btn-del" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash-can"></i></button>
                         </div>
                     <?php endforeach; endif; ?>
                 </div>
                 <button type="button" class="btn-add" onclick="addLinha('mat')"><i class="fa-solid fa-plus"></i></button>
+                <?php if ($is_admin): ?><div class="mat-resumo">Preço unitário sem IVA. Total dos materiais: <strong id="mat_total">0,00 €</strong></div><?php endif; ?>
             </div>
 
             <div class="card">
@@ -642,6 +663,12 @@ unset($_SESSION['avisos_fotos_servico']);
                             <label>Data da Fatura *</label>
                             <input type="date" name="fatura_data" id="fatura_data" value="<?= htmlspecialchars($servico['fatura_data'] ?? '') ?>">
                         </div>
+                        <?php if ($is_admin): ?>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label>Valor faturado (sem IVA)</label>
+                            <input type="number" step="0.01" min="0" name="valor_faturado" id="valor_faturado" value="<?= isset($servico['valor_faturado']) && $servico['valor_faturado'] !== null ? htmlspecialchars((string)$servico['valor_faturado']) : '' ?>" placeholder="0,00 €">
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>
@@ -657,9 +684,11 @@ unset($_SESSION['avisos_fotos_servico']);
         <div class="modal-content">
             <h3 style="color:#2c3e50;"><i class="fa-solid fa-circle-check" style="color:#2ecc71;"></i> Guardar Serviço</h3>
             <p>O que deseja fazer depois de gravar?</p>
-            <div class="modal-btns">
-                <button type="button" onclick="confirmarRedirect('voltar')" class="btn-secondary"><i class="fa-solid fa-arrow-left"></i> Voltar à listagem</button>
-                <button type="button" onclick="confirmarRedirect('imprimir')" class="btn-primary"><i class="fa-solid fa-print"></i> Imprimir</button>
+            <div class="modal-btns" style="flex-direction:column;">
+                <button type="button" onclick="confirmarRedirect('voltar')" class="btn-secondary"><i class="fa-solid fa-arrow-left"></i> Gravar e voltar à lista</button>
+                <button type="button" onclick="confirmarRedirect('continuar')" class="btn-primary"><i class="fa-solid fa-pen-to-square"></i> Gravar e continuar</button>
+                <button type="button" onclick="confirmarRedirect('imprimir')" class="btn-secondary"><i class="fa-solid fa-print"></i> Gravar e imprimir</button>
+                <button type="button" onclick="document.getElementById('modalRedirect').classList.remove('show')" class="btn-secondary" style="background:#fff; color:#7f8c8d;">Cancelar</button>
             </div>
         </div>
     </div>
@@ -760,12 +789,31 @@ unset($_SESSION['avisos_fotos_servico']);
             });
         }
 
+        const EH_ADMIN = <?= $is_admin ? 'true' : 'false' ?>;
+        // Total de cada linha de material (qtd × €/un.) e total geral — só para a administração
+        function totalMateriais() {
+            if (!EH_ADMIN) return;
+            const fmt = v => v.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+            let tot = 0;
+            document.querySelectorAll('#wrap_mat .dyn-row').forEach(r => {
+                const q = parseFloat(r.querySelector('[name="mat_qtd[]"]').value) || 0;
+                const p = parseFloat(r.querySelector('[name="mat_preco[]"]').value);
+                const t = isNaN(p) ? null : q * p;
+                if (t !== null) tot += t;
+                const c = r.querySelector('.mat-tot'); if (c) c.textContent = t === null ? '' : fmt(t);
+            });
+            const el = document.getElementById('mat_total'); if (el) el.textContent = fmt(tot);
+        }
+        document.addEventListener('DOMContentLoaded', totalMateriais);
+
         function addLinha(tipo) {
             const w = document.getElementById('wrap_' + tipo);
             const d = document.createElement('div');
             if (tipo === 'mat') {
-                d.className = 'dyn-row';
-                d.innerHTML = '<input type="text" name="mat_desc[]" placeholder="Descrição"><input type="number" step="0.01" name="mat_qtd[]" placeholder="Qtd"><button type="button" class="btn-del" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash-can"></i></button>';
+                d.className = 'dyn-row' + (EH_ADMIN ? ' dyn-row-preco' : '');
+                d.innerHTML = '<input type="text" name="mat_desc[]" placeholder="Descrição"><input type="number" step="0.01" name="mat_qtd[]" placeholder="Qtd" oninput="totalMateriais()">'
+                    + '<input type="' + (EH_ADMIN ? 'number' : 'hidden') + '" step="0.01" min="0" name="mat_preco[]" class="mat-preco" placeholder="€/un." title="Preço unitário sem IVA" oninput="totalMateriais()">'
+                    + (EH_ADMIN ? '<span class="mat-tot"></span>' : '') + '<button type="button" class="btn-del" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash-can"></i></button>';
             } else {
                 d.className = 'dyn-row dyn-row-fat';
                 d.innerHTML = '<input type="text" name="fat_forn[]" placeholder="Fornecedor"><input type="text" name="fat_num[]" placeholder="Nº Fatura/Talão"><button type="button" class="btn-del" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash-can"></i></button>';
