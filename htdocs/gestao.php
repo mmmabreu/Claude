@@ -252,6 +252,59 @@ if (!$obra_selecionada) {
     }
 }
 
+// --- SERVIÇOS (só na página inicial): resumo do período e serviços por faturar ---
+// Custo de cada serviço = horas (h1 + h2) × €/h de cada técnico (utilizadores.valor_hora) + refeições.
+// Os materiais dos serviços não têm preço gravado, por isso não entram no custo.
+$srv_periodos = ['mes' => 'Este mês', 'mes_ant' => 'Mês anterior', 'ano' => 'Este ano', 'todos' => 'Tudo'];
+$srv_periodo = $_GET['srv_periodo'] ?? 'mes';
+if (!isset($srv_periodos[$srv_periodo])) $srv_periodo = 'mes';
+$srv_resumo = ['n' => 0, 'realizado' => 0, 'faturado' => 0, 'garantia' => 0, 'remoto' => 0, 'horas' => 0.0, 'custo' => 0.0];
+$srv_por_faturar = [];
+$srv_por_cliente = [];
+$erro_servicos = false;
+function gestaoHorasServico($s) {
+    $min = 0;
+    foreach ([['h1_entrada', 'h1_saida'], ['h2_entrada', 'h2_saida']] as [$e, $sa]) {
+        if (!empty($s[$e]) && !empty($s[$sa])) { $d = strtotime($s[$sa]) - strtotime($s[$e]); if ($d > 0) $min += $d / 60; }
+    }
+    return $min / 60;
+}
+if (!$obra_selecionada) {
+    try {
+        $sql_srv = "SELECT s.id, s.data_servico, s.h1_entrada, s.h1_saida, s.h2_entrada, s.h2_saida, s.em_garantia, s.faturado, s.assistencia_remota,
+                           s.custo_refeicao_1, s.custo_refeicao_2, s.colaborador_2, s.trabalho_realizado, s.id_cliente,
+                           c.nome AS cliente_nome, u1.valor_hora AS vh1, u2.valor_hora AS vh2, u1.nome AS colab1_nome, u2.nome AS colab2_nome
+                    FROM servicos s
+                    LEFT JOIN clientes c ON c.id = s.id_cliente
+                    LEFT JOIN utilizadores u1 ON u1.id = s.colaborador_1
+                    LEFT JOIN utilizadores u2 ON u2.id = s.colaborador_2";
+        $custoSrv = function ($s, $h) { return $h * ((float)$s['vh1'] + (!empty($s['colaborador_2']) ? (float)$s['vh2'] : 0)) + (float)$s['custo_refeicao_1'] + (float)$s['custo_refeicao_2']; };
+        // Resumo do período escolhido
+        $w = ''; $p = [];
+        if ($srv_periodo === 'mes') { $w = " WHERE s.data_servico BETWEEN ? AND ?"; $p = [date('Y-m-01'), date('Y-m-t')]; }
+        elseif ($srv_periodo === 'mes_ant') { $t = strtotime('first day of last month'); $w = " WHERE s.data_servico BETWEEN ? AND ?"; $p = [date('Y-m-01', $t), date('Y-m-t', $t)]; }
+        elseif ($srv_periodo === 'ano') { $w = " WHERE s.data_servico BETWEEN ? AND ?"; $p = [date('Y-01-01'), date('Y-12-31')]; }
+        $st = $pdo->prepare($sql_srv . $w); $st->execute($p);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $s_r) {
+            $h = gestaoHorasServico($s_r); $cu = $custoSrv($s_r, $h);
+            $est = !empty($s_r['em_garantia']) ? 'garantia' : (!empty($s_r['faturado']) ? 'faturado' : 'realizado');
+            $srv_resumo['n']++; $srv_resumo[$est]++; $srv_resumo['horas'] += $h; $srv_resumo['custo'] += $cu;
+            if (!empty($s_r['assistencia_remota'])) $srv_resumo['remoto']++;
+            $nc = trim((string)$s_r['cliente_nome']) ?: 'Sem cliente';
+            if (!isset($srv_por_cliente[$nc])) $srv_por_cliente[$nc] = ['n' => 0, 'horas' => 0.0, 'custo' => 0.0, 'por_faturar' => 0];
+            $srv_por_cliente[$nc]['n']++; $srv_por_cliente[$nc]['horas'] += $h; $srv_por_cliente[$nc]['custo'] += $cu;
+            if ($est === 'realizado') $srv_por_cliente[$nc]['por_faturar']++;
+        }
+        uasort($srv_por_cliente, fn($a, $b) => $b['n'] <=> $a['n'] ?: $b['custo'] <=> $a['custo']);
+        // Serviços por faturar (de qualquer data), do mais antigo para o mais recente
+        $st = $pdo->query($sql_srv . " WHERE COALESCE(s.em_garantia, 0) = 0 AND COALESCE(s.faturado, 0) = 0 ORDER BY s.data_servico ASC, s.id ASC");
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $s_r) { $h = gestaoHorasServico($s_r); $s_r['_horas'] = $h; $s_r['_custo'] = $custoSrv($s_r, $h); $srv_por_faturar[] = $s_r; }
+    } catch (Exception $e) {
+        error_log('gestao.php (serviços): ' . $e->getMessage());
+        $erro_servicos = true;
+    }
+}
+
 // Valores por defeito
 $mensagem_erro = null;
 
@@ -781,15 +834,55 @@ $mes_mapa_seguinte = date('Y-m', strtotime('+1 month', $timestamp_mes_mapa));
             <h1 class="page-title"><i class="fa-solid fa-coins"></i> Gestão Central</h1>
             <div class="header-actions">
                 <?php if ($obra_selecionada): ?>
+                    <a href="gestao.php" class="btn-acao-header"><i class="fa-solid fa-table-cells-large"></i> Todas as opções</a>
                     <a href="gestao_relatorio.php?id_obra=<?= $obra_selecionada ?>" target="_blank" class="btn-acao-header" style="color:#27ae60; border-color:#a9dfbf; background:#eafaf1;"><i class="fa-solid fa-print"></i> Imprimir Relatório</a>
                 <?php endif; ?>
-                <a href="jdias.php" class="btn-acao-header btn-acao-jdias"><i class="fa-solid fa-file-invoice"></i> Faturação (J. Dias)</a>
-                <a href="lsjr.php" class="btn-acao-header btn-acao-lsjr"><i class="fa-solid fa-file-invoice"></i> Faturação (LSJR)</a>
-                <a href="funcionarios.php" class="btn-acao-header btn-acao-header-import"><i class="fa-solid fa-id-card-clip"></i> Gerir Funcionários (Equipa)</a>
             </div>
         </div>
 
-        <div class="selector-box">
+        <?php if (!$obra_selecionada): ?>
+        <!-- PÁGINA INICIAL DA GESTÃO: todas as opções em cartões (como no índice) -->
+        <style>
+            .gc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; margin-bottom: 25px; }
+            .gc-card { background: #fff; border-radius: 12px; padding: 20px; text-decoration: none; color: #333; border: 1px solid #e1e5ea; box-shadow: 0 4px 15px rgba(0,0,0,0.03); transition: all .2s; display: block; position: relative; }
+            .gc-card:hover { transform: translateY(-3px); box-shadow: 0 8px 25px rgba(0,0,0,0.08); border-color: var(--c); }
+            .gc-ico { width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 19px; margin-bottom: 12px; background: var(--c); }
+            .gc-card h3 { margin: 0 0 6px; font-size: 16px; color: #2c3e50; font-weight: 800; }
+            .gc-card p { margin: 0; font-size: 12px; color: #7f8c8d; line-height: 1.5; }
+            .gc-badge { position: absolute; top: 16px; right: 16px; background: #fdf2f2; color: #b32a2a; border: 1px solid #f5c6cb; border-radius: 12px; padding: 3px 10px; font-size: 11px; font-weight: 700; }
+            @media (max-width: 768px) { .gc-grid { grid-template-columns: 1fr 1fr; gap: 10px; } .gc-card { padding: 14px; } .gc-card p { display: none; } .gc-badge { position: static; display: inline-block; margin-top: 6px; } }
+        </style>
+        <div class="gc-grid">
+            <a href="#analise" class="gc-card" style="--c:#8e44ad;" onclick="setTimeout(() => { const s = document.querySelector('.selector-box input, #select_obra'); if (s) s.focus(); }, 300)">
+                <div class="gc-ico"><i class="fa-solid fa-magnifying-glass-chart"></i></div>
+                <h3>Análise de Obra</h3><p>Orçamento, autos, horas, refeições, deslocações, despesas e resultado de uma obra.</p>
+            </a>
+            <a href="#servicos" class="gc-card" style="--c:#b32a2a;">
+                <div class="gc-ico"><i class="fa-solid fa-screwdriver-wrench"></i></div>
+                <h3>Serviços</h3><p>Resumo do período, horas e custo, e serviços por faturar.</p>
+                <?php if ($srv_por_faturar): ?><span class="gc-badge"><?= count($srv_por_faturar) ?> por faturar</span><?php endif; ?>
+            </a>
+            <a href="#historial" class="gc-card" style="--c:#7f8c8d;">
+                <div class="gc-ico"><i class="fa-solid fa-box-archive"></i></div>
+                <h3>Obras Encerradas</h3><p>Historial com o resultado final de cada obra concluída.</p>
+                <?php if ($historico): ?><span class="gc-badge" style="background:#f1f2f6; color:#576574; border-color:#dcdde1;"><?= count($historico) ?></span><?php endif; ?>
+            </a>
+            <a href="funcionarios.php" class="gc-card" style="--c:#16a085;">
+                <div class="gc-ico"><i class="fa-solid fa-users-gear"></i></div>
+                <h3>Funcionários</h3><p>Análise da equipa: horas, custos e produtividade de cada funcionário.</p>
+            </a>
+            <a href="jdias.php" class="gc-card" style="--c:#2980b9;">
+                <div class="gc-ico"><i class="fa-solid fa-file-invoice"></i></div>
+                <h3>Faturação J. Dias</h3><p>Módulo de faturação J. Dias.</p>
+            </a>
+            <a href="lsjr.php" class="gc-card" style="--c:#e67e22;">
+                <div class="gc-ico"><i class="fa-solid fa-file-invoice"></i></div>
+                <h3>Faturação LSJR</h3><p>Módulo de faturação LSJR.</p>
+            </a>
+        </div>
+        <?php endif; ?>
+
+        <div class="selector-box" id="analise" style="scroll-margin-top: 90px;">
             <label for="select_obra"><i class="fa-solid fa-helmet-safety"></i> Selecione a Obra para Análise Financeira</label>
             <form method="GET" action="gestao.php">
                 <select name="id_obra" id="select_obra" data-pesquisa-obra onchange="this.form.submit()">
@@ -1263,12 +1356,6 @@ $mes_mapa_seguinte = date('Y-m', strtotime('+1 month', $timestamp_mes_mapa));
                 <?php endif; ?>
             </div>
 
-        <?php elseif (!$mensagem_erro): ?>
-            <div class="empty-state" style="background: #fff; border-radius: 12px; border: 1px dashed #dcdde1; padding: 60px 20px;">
-                <i class="fa-solid fa-hand-pointer" style="color:#bdc3c7;"></i>
-                <h3>Selecione uma obra acima</h3>
-                <p>Escolha um projeto no menu para visualizar os dados financeiros da obra.</p>
-            </div>
         <?php endif; ?>
 
         <?php if (!$obra_selecionada): ?>
@@ -1276,7 +1363,83 @@ $mes_mapa_seguinte = date('Y-m', strtotime('+1 month', $timestamp_mes_mapa));
                 $h_tot = ['adj' => 0, 'aut' => 0, 'desp' => 0, 'res' => 0];
                 foreach ($historico as $h) { $h_tot['adj'] += (float)$h['adjudicado']; $h_tot['aut'] += (float)$h['autos']; $h_tot['desp'] += $h['despesas']; if ($h['autos'] !== null) $h_tot['res'] += $h['autos'] - $h['despesas']; }
             ?>
-            <div class="historial">
+            <div class="historial" id="servicos" style="scroll-margin-top: 90px;">
+                <h2 style="flex-wrap:wrap;"><i class="fa-solid fa-screwdriver-wrench" style="color:#b32a2a;"></i> Serviços
+                    <span class="srv-periodos">
+                        <?php foreach ($srv_periodos as $k_p => $l_p): ?>
+                            <a href="gestao.php?srv_periodo=<?= $k_p ?>#servicos" class="<?= $k_p === $srv_periodo ? 'ativo' : '' ?>"><?= htmlspecialchars($l_p) ?></a>
+                        <?php endforeach; ?>
+                    </span>
+                </h2>
+                <?php if ($erro_servicos): ?>
+                    <p class="h-vazio">Não foi possível carregar os serviços. Avise o administrador.</p>
+                <?php else: ?>
+                    <div class="srv-kpis">
+                        <div><span>Serviços</span><strong><?= $srv_resumo['n'] ?></strong><?php if ($srv_resumo['remoto']): ?><small><?= $srv_resumo['remoto'] ?> remoto(s)</small><?php endif; ?></div>
+                        <div><span>Por faturar</span><strong style="color:#b32a2a;"><?= $srv_resumo['realizado'] ?></strong></div>
+                        <div><span>Faturados</span><strong style="color:#27ae60;"><?= $srv_resumo['faturado'] ?></strong></div>
+                        <div><span>Garantia</span><strong style="color:#e67e22;"><?= $srv_resumo['garantia'] ?></strong></div>
+                        <div><span>Horas</span><strong><?= formatHoras($srv_resumo['horas']) ?></strong></div>
+                        <div><span>Custo (mão de obra + refeições)</span><strong style="color:#c0392b;"><?= formatNumberToPT($srv_resumo['custo']) ?> €</strong></div>
+                    </div>
+
+                    <?php if ($srv_por_cliente): ?>
+                    <h3 class="srv-sub">Por cliente (<?= htmlspecialchars(mb_strtolower($srv_periodos[$srv_periodo])) ?>)</h3>
+                    <div class="h-tabela"><table>
+                        <thead><tr><th>Cliente</th><th class="num">Serviços</th><th class="num">Por faturar</th><th class="num">Horas</th><th class="num">Custo</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($srv_por_cliente as $nc => $pc): ?>
+                            <tr><td data-label="Cliente"><strong><?= htmlspecialchars($nc) ?></strong></td>
+                                <td data-label="Serviços" class="num"><?= $pc['n'] ?></td>
+                                <td data-label="Por faturar" class="num"><?= $pc['por_faturar'] ? '<strong style="color:#b32a2a;">' . $pc['por_faturar'] . '</strong>' : '<span class="h-nd">0</span>' ?></td>
+                                <td data-label="Horas" class="num"><?= formatHoras($pc['horas']) ?></td>
+                                <td data-label="Custo" class="num"><?= formatNumberToPT($pc['custo']) ?> €</td></tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table></div>
+                    <?php else: ?>
+                        <p class="h-vazio">Sem serviços neste período.</p>
+                    <?php endif; ?>
+
+                    <h3 class="srv-sub" style="color:#b32a2a;"><i class="fa-solid fa-file-invoice-dollar"></i> Serviços por faturar (todas as datas) · <?= count($srv_por_faturar) ?></h3>
+                    <?php if (!$srv_por_faturar): ?>
+                        <p class="h-vazio">Não há serviços por faturar.</p>
+                    <?php else: ?>
+                    <div class="h-tabela"><table>
+                        <thead><tr><th>Data</th><th>Cliente</th><th>Técnico(s)</th><th>Trabalho</th><th class="num">Horas</th><th class="num">Custo</th><th></th></tr></thead>
+                        <tbody>
+                        <?php foreach ($srv_por_faturar as $sf): $dias = (int)floor((time() - strtotime($sf['data_servico'])) / 86400); ?>
+                            <tr class="srv-linha" onclick="location.href='servico_form.php?id=<?= (int)$sf['id'] ?>'">
+                                <td data-label="Data"><?= date('d/m/Y', strtotime($sf['data_servico'])) ?><?php if ($dias > 30): ?> <small style="color:#b32a2a; font-weight:700;" title="Há mais de 30 dias por faturar">há <?= $dias ?> dias</small><?php endif; ?></td>
+                                <td data-label="Cliente"><strong><?= htmlspecialchars($sf['cliente_nome'] ?: 'Sem cliente') ?></strong></td>
+                                <td data-label="Técnico(s)"><?= htmlspecialchars(trim(($sf['colab1_nome'] ?? '') . (!empty($sf['colab2_nome']) ? ' + ' . $sf['colab2_nome'] : '')) ?: '—') ?></td>
+                                <td data-label="Trabalho"><span class="srv-trab"><?= htmlspecialchars($sf['trabalho_realizado'] ?? '') ?></span></td>
+                                <td data-label="Horas" class="num"><?= formatHoras($sf['_horas']) ?></td>
+                                <td data-label="Custo" class="num"><?= formatNumberToPT($sf['_custo']) ?> €</td>
+                                <td class="h-ir"><a href="servico_form.php?id=<?= (int)$sf['id'] ?>" title="Abrir serviço"><i class="fa-solid fa-chevron-right"></i></a></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table></div>
+                    <?php endif; ?>
+                    <p class="h-nota">Custo = horas × €/h de cada técnico + refeições (os materiais dos serviços não têm preço gravado). <a href="servicos.php">Abrir a lista de serviços</a>.</p>
+                <?php endif; ?>
+            </div>
+            <style>
+                .srv-periodos { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+                .srv-periodos a { font-size: 12px; font-weight: 600; text-decoration: none; color: #576574; border: 1px solid #dcdde1; border-radius: 16px; padding: 5px 12px; background: #fff; }
+                .srv-periodos a.ativo { background: #fdf2f2; color: #b32a2a; border-color: #b32a2a; }
+                .srv-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 18px; }
+                .srv-kpis div { background: #f8f9fa; border: 1px solid #eef0f3; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+                .srv-kpis span { font-size: 11px; font-weight: 700; color: #7f8c8d; text-transform: uppercase; }
+                .srv-kpis strong { font-size: 20px; color: #2c3e50; }
+                .srv-kpis small { font-size: 11px; color: #95a5a6; }
+                .srv-sub { font-size: 13px; color: #2c3e50; margin: 18px 0 10px; text-transform: uppercase; }
+                .srv-trab { display: inline-block; max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+                @media (max-width: 768px) { .srv-periodos { margin-left: 0; width: 100%; } .srv-trab { max-width: 180px; } }
+            </style>
+
+            <div class="historial" id="historial" style="scroll-margin-top: 90px;">
                 <h2><i class="fa-solid fa-box-archive"></i> Historial de obras encerradas <span class="h-n"><?= count($historico) ?></span></h2>
                 <?php if (!empty($erro_historico)): ?>
                     <p class="h-vazio">Não foi possível carregar o historial. Avise o administrador.</p>
@@ -1339,8 +1502,8 @@ $mes_mapa_seguinte = date('Y-m', strtotime('+1 month', $timestamp_mes_mapa));
                 .historial table { width: 100%; border-collapse: collapse; }
                 .historial th { text-align: left; font-size: 11px; text-transform: uppercase; color: #576574; background: #f8f9fa; padding: 10px 12px; border-bottom: 2px solid #e1e5ea; white-space: nowrap; }
                 .historial td { padding: 10px 12px; border-bottom: 1px solid #f1f2f6; font-size: 13px; color: #2c3e50; }
-                .historial tbody tr[data-pesq] { cursor: pointer; }
-                .historial tbody tr[data-pesq]:hover { background: #fafbfc; }
+                .historial tbody tr[data-pesq], .historial tbody tr.srv-linha { cursor: pointer; }
+                .historial tbody tr[data-pesq]:hover, .historial tbody tr.srv-linha:hover { background: #fafbfc; }
                 .historial .num { text-align: right; white-space: nowrap; }
                 .historial tfoot td { font-weight: 700; background: #f8f9fa; border-top: 2px solid #e1e5ea; }
                 .h-ref { background: #f1f2f6; border-radius: 6px; padding: 3px 8px; font-weight: 700; font-size: 12px; }
@@ -1353,7 +1516,7 @@ $mes_mapa_seguinte = date('Y-m', strtotime('+1 month', $timestamp_mes_mapa));
                     .historial { padding: 14px; }
                     .historial table, .historial tbody, .historial tfoot, .historial tr, .historial td { display: block; width: 100%; }
                     .historial thead { display: none; }
-                    .historial tbody tr[data-pesq], .historial tfoot tr { border: 1px solid #e1e5ea; border-radius: 10px; margin-bottom: 10px; padding: 6px 0; }
+                    .historial tbody tr, .historial tfoot tr { border: 1px solid #e1e5ea; border-radius: 10px; margin-bottom: 10px; padding: 6px 0; }
                     .historial td { border: none; padding: 5px 12px; display: flex; justify-content: space-between; gap: 10px; text-align: right; }
                     .historial td::before { content: attr(data-label); font-size: 11px; font-weight: 700; color: #576574; text-transform: uppercase; text-align: left; }
                     .historial td.h-ir { display: none; }
