@@ -182,7 +182,7 @@ function numLimpo($v) { return is_numeric($v) ? (float)$v : (float)str_replace('
 $mensagem = ''; $tipo_mensagem = ''; $erro_duplicado = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$erro_tabelas) {
     $acao = $_POST['acao'] ?? '';
-    $ajax = ($acao === 'associar_linha');
+    $ajax = in_array($acao, ['associar_linha', 'criar_artigo'], true);
     // REGRA DE OURO 7: token CSRF
     if (!validar_csrf_token($_POST['csrf_token'] ?? '')) {
         if ($ajax) { header('Content-Type: application/json; charset=utf-8'); echo json_encode(['ok' => false, 'erro' => 'A sessão expirou. Atualize a página.']); exit; }
@@ -287,6 +287,61 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$erro_tabelas) {
         }
         exit;
     }
+    // --- Criar na tabela de preços o artigo de uma linha da fatura que não existe (e associar a linha) ---
+    elseif ($acao === 'criar_artigo') {
+        header('Content-Type: application/json; charset=utf-8');
+        $id_l = filter_input(INPUT_POST, 'id_linha', FILTER_VALIDATE_INT);
+        try {
+            $st = $pdo->prepare("SELECT l.* FROM compras_linhas l JOIN compras c ON c.id = l.id_compra WHERE l.id = ? AND c.id_obra = ? AND c.estado = 'Ativa'");
+            $st->execute([$id_l, $id_obra]);
+            $lin = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$lin) throw new Exception('Linha não encontrada.');
+            $desc = mb_substr(trim(preg_replace('/\s+/', ' ', (string)($_POST['descricao'] ?? ''))), 0, 255);
+            $ref = mb_substr(trim((string)($_POST['referencia'] ?? '')), 0, 50);
+            $marca = mb_substr(trim((string)($_POST['marca'] ?? '')), 0, 100);
+            $un = mb_substr(trim((string)($_POST['unidade'] ?? '')), 0, 10) ?: 'un';
+            $pc = round(numLimpo($_POST['preco_custo'] ?? 0), 3);
+            $lucro = max(0, min(1000, (int)($_POST['percentagem_lucro'] ?? 0)));
+            $tempo = max(0, numLimpo($_POST['tempo_mao_obra'] ?? 0));
+            $ncol = max(1, (int)($_POST['n_colaboradores'] ?? 1));
+            if ($desc === '') throw new Exception('Escreva a descrição do artigo.');
+            if ($pc < 0) throw new Exception('O preço de custo não pode ser negativo.');
+
+            // Já existe? (mesma referência, ou mesma descrição) → não cria repetido; propõe associar a esse
+            foreach ($art_tab as $t) {
+                if (($ref !== '' && strcasecmp($t['ref'], $ref) === 0) || normTxt($t['desc']) === normTxt($desc)) {
+                    echo json_encode(['ok' => false, 'existe' => ['alvo' => 't:' . $t['id'], 'rotulo' => implode(' | ', array_filter([$t['desc'], $t['ref'], $t['marca']], 'strlen'))]], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+            }
+
+            // Preços com as mesmas fórmulas da tabela de preços
+            $vh = $pdo->query("SELECT valor FROM configuracoes WHERE chave = 'valor_hora' LIMIT 1")->fetchColumn();
+            $valor_hora = (float)str_replace(',', '.', str_replace(['.', ' '], '', (string)$vh));
+            $preco_material = $pc + $pc * ($lucro / 100);
+            $valor_mo = ($tempo / 60) * $ncol * $valor_hora;
+            $preco_com_mo = round($preco_material + $valor_mo, 2);
+
+            $pdo->beginTransaction();
+            $pdo->prepare("INSERT INTO tabela_precos (referencia, descricao, unidade, preco_custo, percentagem_lucro, margem_bloqueada, preco_material, valor_mo, preco_com_mo, tempo_mao_obra, n_colaboradores, data_alteracao) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)")
+                ->execute([$ref, $desc, $un, $pc, $lucro, $preco_material, $valor_mo, $preco_com_mo, $tempo, $ncol, date('Y-m-d H:i:s')]);
+            $id_novo = (int)$pdo->lastInsertId();
+            if ($marca !== '' && fameColunaExiste($pdo, 'tabela_precos', 'marca')) $pdo->prepare("UPDATE tabela_precos SET marca = ? WHERE id = ?")->execute([$marca, $id_novo]);
+            // A linha fica associada ao artigo novo (e a descrição fica memorizada para as próximas faturas)
+            $t_un = $tempo * $ncol;
+            $pdo->prepare("UPDATE compras_linhas SET assoc_tipo = 'manual', id_artigo_tabela = ?, orc_designacao = NULL, orc_unidade = ?, fator = 1, tempo_un = ?, preco_ref = ?, consumivel = 0 WHERE id = ?")
+                ->execute([$id_novo, $un, $t_un, $pc, $id_l]);
+            guardarMemoria($pdo, $lin['designacao'], null, $un, $id_novo, 1, 0);
+            $pdo->commit();
+            registrarLog($pdo, "Criou o artigo #$id_novo ($desc) na tabela de preços a partir de uma compra da Obra #$id_obra", "Tabela de Preços");
+            echo json_encode(['ok' => true, 'id' => $id_novo, 'compra' => (int)$lin['id_compra']]);
+        } catch (Exception $ex) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            error_log('obra_compras.php (criar artigo): ' . $ex->getMessage());
+            echo json_encode(['ok' => false, 'erro' => $ex instanceof PDOException ? 'Não foi possível criar o artigo.' : $ex->getMessage()], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
     // --- Anular uma compra (password de segurança; a compra fica guardada como "Anulada") ---
     elseif ($acao === 'anular_compra') {
         $id_c = filter_input(INPUT_POST, 'id_compra', FILTER_VALIDATE_INT);
@@ -313,6 +368,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$erro_tabelas) {
         }
     }
 }
+if (!$mensagem && isset($_GET['artigo_criado'])) { $mensagem = "Artigo criado na tabela de preços e associado à linha da compra."; $tipo_mensagem = 'sucesso'; }
 if (!$mensagem && isset($_GET['gravado'])) { $mensagem = "Compra importada e lançada como despesa de Material da obra."; $tipo_mensagem = 'sucesso'; }
 if (!$mensagem && isset($_GET['anulado'])) { $mensagem = "Compra anulada: saiu do Resultado da Obra (os dados continuam guardados)."; $tipo_mensagem = 'sucesso'; }
 if ($erro_tabelas) { $mensagem = $erro_tabelas; $tipo_mensagem = 'erro'; }
@@ -498,6 +554,14 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
         details.compra[open] > summary { border-bottom: 1px solid #e1e5ea; background: #fafbfc; }
         .s-anular { background: #fdedec; color: #c0392b; border: 1px solid #f5b7b1; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 5px; }
         .s-anular:hover { background: #fadbd8; }
+        .btn-criar-art { margin-top: 6px; background: #eafaf1; color: #1e8449; border: 1px dashed #82e0aa; border-radius: 7px; padding: 4px 9px; font-size: 11.5px; font-weight: 700; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 5px; }
+        .btn-criar-art:hover { background: #d5f5e3; }
+        .grelha-art { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+        .grelha-art label { display: block; font-size: 11.5px; font-weight: 700; color: #576574; margin-bottom: 4px; }
+        .grelha-art input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #dcdde1; border-radius: 8px; font-size: 14px; font-family: inherit; }
+        .grelha-art .larga { grid-column: span 2; }
+        #modalCriarArt .modal-box { max-height: 92vh; overflow-y: auto; }
+        @media (max-width: 600px) { .grelha-art { gap: 6px 10px; } .grelha-art label { font-size: 11px; margin-bottom: 2px; } .grelha-art input { padding: 7px 8px; } #modalCriarArt .modal-box { padding: 16px; } #modalCriarArt .modal-box > p:first-of-type { display: none; } }
         .s-doc { font-weight: 800; color: #2c3e50; } .s-forn { color: #576574; } .s-data { color: #95a5a6; font-size: 12px; }
         .s-tot { margin-left: auto; font-weight: 800; color: #2c3e50; }
         .anulada { opacity: .55; }
@@ -693,6 +757,10 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
                                             <?php if ($ativa): ?>
                                                 <input type="text" class="assoc-input" list="listaArtigos" value="<?= $e($rotulo_alvo($l)) ?>" data-alvo="<?= $e($valor_alvo($l)) ?>" placeholder="<?= !empty($l['consumivel']) ? 'Consumível' : 'Procurar no orçamento / tabela de preços...' ?>" <?= !empty($l['consumivel']) ? 'disabled' : '' ?> onchange="associarGravada(this)">
                                             <?php else: ?><?= $e($rotulo_alvo($l) ?: '-') ?><?php endif; ?>
+                                            <?php if ($ativa && empty($l['assoc_tipo']) && empty($l['consumivel'])):
+                                                $q_l = (float)$l['quantidade']; $pc_l = $q_l > 0 ? (float)$l['valor_liquido'] / $q_l : (float)$l['preco_unit'] * (1 - (float)$l['desconto'] / 100); ?>
+                                                <button type="button" class="btn-criar-art" onclick='abrirCriarArtigo(<?= json_encode(['id' => (int)$l['id'], 'd' => (string)$l['designacao'], 'un' => (string)$l['unidade'], 'pc' => round($pc_l, 3), 'forn' => (string)$c['fornecedor']], JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP) ?>)' title="Este artigo não existe na tabela de preços: criar e associar"><i class="fa-solid fa-plus"></i> Criar artigo</button>
+                                            <?php endif; ?>
                                         </td>
                                         <td class="c" data-label="Conversão"><?php if ($ativa): ?><input type="text" class="fator-input" inputmode="decimal" value="<?= $e(rtrim(rtrim(number_format((float)$l['fator'], 6, ',', ''), '0'), ',')) ?>" onchange="associarGravada(this.closest('tr').querySelector('.assoc-input'))" title="Unidades do artigo por cada unidade da fatura"><?php else: ?><?= fameQtd($l['fator']) ?><?php endif; ?></td>
                                         <td class="r" data-label="Horas prev."><?= $h === null ? '-' : fmtHoras($h) ?></td>
@@ -713,6 +781,31 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
     </div>
 
     <datalist id="listaArtigos"></datalist>
+
+    <div class="modal" id="modalCriarArt">
+        <div class="modal-box" style="max-width:560px;">
+            <h3 style="margin-top:0; color:#1e8449;"><i class="fa-solid fa-plus"></i> Criar artigo na tabela de preços</h3>
+            <p style="color:#576574; font-size:13px; margin-top:0;">Dados da linha da fatura (pode corrigir). O artigo fica na tabela de preços e a linha fica associada a ele; da próxima vez que esta descrição aparecer numa fatura, é associada sozinha.</p>
+            <form id="formCriarArt" onsubmit="return gravarCriarArtigo(event)">
+                <input type="hidden" id="ca_id">
+                <div class="grelha-art">
+                    <div class="larga"><label for="ca_desc">Descrição *</label><input type="text" id="ca_desc" required maxlength="255" autocomplete="off"></div>
+                    <div><label for="ca_ref">Referência do fabricante</label><input type="text" id="ca_ref" maxlength="50" autocomplete="off"></div>
+                    <div><label for="ca_marca">Marca</label><input type="text" id="ca_marca" maxlength="100" autocomplete="off"></div>
+                    <div><label for="ca_un">Unidade</label><input type="text" id="ca_un" maxlength="10" autocomplete="off"></div>
+                    <div><label for="ca_pc">Preço de custo (€/un., s/ IVA)</label><input type="text" id="ca_pc" inputmode="decimal" autocomplete="off"></div>
+                    <div><label for="ca_lucro">Margem (%)</label><input type="number" id="ca_lucro" min="0" max="1000" value="0"></div>
+                    <div><label for="ca_tempo">Tempo de montagem (min/un.)</label><input type="text" id="ca_tempo" inputmode="decimal" value="0" autocomplete="off"></div>
+                    <div><label for="ca_ncol">Nº de colaboradores</label><input type="number" id="ca_ncol" min="1" value="1"></div>
+                </div>
+                <p id="ca_forn" style="color:#95a5a6; font-size:12px; margin:10px 0 0;"></p>
+                <div style="display:flex; gap:10px; margin-top:14px;">
+                    <button type="button" class="btn btn-out" style="flex:1; justify-content:center;" onclick="document.getElementById('modalCriarArt').classList.remove('show')">Cancelar</button>
+                    <button type="submit" class="btn" id="ca_gravar" style="flex:1; justify-content:center; background:#1e8449;"><i class="fa-solid fa-floppy-disk"></i> Criar e associar</button>
+                </div>
+            </form>
+        </div>
+    </div>
 
     <div class="modal" id="modalAnular">
         <div class="modal-box">
@@ -1040,6 +1133,50 @@ $JSON = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESC
         if (chk.checked) { inp.value = ''; inp.dataset.alvo = ''; inp.placeholder = 'Consumível'; }
         else inp.placeholder = 'Procurar no orçamento / tabela de preços...';
         associarGravada(inp);
+    }
+
+    // ---- Criar artigo na tabela de preços a partir de uma linha da fatura ----
+    function abrirCriarArtigo(l) {
+        document.getElementById('ca_id').value = l.id;
+        document.getElementById('ca_desc').value = l.d || '';
+        document.getElementById('ca_ref').value = '';
+        document.getElementById('ca_marca').value = '';
+        document.getElementById('ca_un').value = l.un || 'un';
+        document.getElementById('ca_pc').value = String(l.pc ?? 0).replace('.', ',');
+        document.getElementById('ca_lucro').value = 0;
+        document.getElementById('ca_tempo').value = '0';
+        document.getElementById('ca_ncol').value = 1;
+        document.getElementById('ca_forn').textContent = l.forn ? 'Fornecedor da fatura: ' + l.forn : '';
+        document.getElementById('modalCriarArt').classList.add('show');
+        setTimeout(() => document.getElementById('ca_desc').focus(), 50);
+    }
+    async function enviarAcao(campos) {
+        const fd = new FormData(); fd.append('csrf_token', CSRF);
+        Object.entries(campos).forEach(([k, v]) => fd.append(k, v));
+        const r = await fetch('obra_compras.php?id_obra=<?= (int)$id_obra ?>', { method: 'POST', body: fd, credentials: 'same-origin' });
+        return r.json();
+    }
+    async function gravarCriarArtigo(ev) {
+        ev.preventDefault();
+        const bt = document.getElementById('ca_gravar'); bt.disabled = true;
+        const id = document.getElementById('ca_id').value;
+        try {
+            const j = await enviarAcao({ acao: 'criar_artigo', id_linha: id,
+                descricao: document.getElementById('ca_desc').value, referencia: document.getElementById('ca_ref').value,
+                marca: document.getElementById('ca_marca').value, unidade: document.getElementById('ca_un').value,
+                preco_custo: document.getElementById('ca_pc').value, percentagem_lucro: document.getElementById('ca_lucro').value,
+                tempo_mao_obra: document.getElementById('ca_tempo').value, n_colaboradores: document.getElementById('ca_ncol').value });
+            if (j.ok) { location.href = 'obra_compras.php?id_obra=<?= (int)$id_obra ?>&artigo_criado=' + j.id + '&gravado=' + j.compra + '#compra-' + j.compra; return; }
+            if (j.existe) {
+                if (confirm('Já existe na tabela de preços:\n\n' + j.existe.rotulo + '\n\nAssociar esta linha a esse artigo (sem criar outro)?')) {
+                    const a = await enviarAcao({ acao: 'associar_linha', id_linha: id, alvo: j.existe.alvo, fator: 1 });
+                    if (a.ok) { location.reload(); return; }
+                    alert(a.erro || 'Não foi possível associar.');
+                }
+            } else alert(j.erro || 'Não foi possível criar o artigo.');
+        } catch (e) { alert('Não foi possível criar o artigo (sem ligação ao servidor?).'); }
+        bt.disabled = false;
+        return false;
     }
 
     function abrirAnular(id, doc) {
