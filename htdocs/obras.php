@@ -156,6 +156,18 @@ $query = "SELECT o.*, c.nome as nome_cliente,
                    o.id DESC";
 $obras_raw = $pdo->query($query)->fetchAll(PDO::FETCH_ASSOC);
 
+// Orçamento de cada obra (o mesmo número 26xxxx; os complementares contam à parte) — só para quem vê orçamentos
+$ve_orcamentos = $is_admin || in_array('orcamentos', $meus_acessos, true);
+$orc_por_numero = []; $orc_compl = [];
+if ($ve_orcamentos) {
+    try {
+        foreach ($pdo->query("SELECT id, numero_orcamento, id_orcamento_pai FROM orcamentos ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) as $orc) {
+            if (!empty($orc['id_orcamento_pai'])) { $orc_compl[(int)$orc['id_orcamento_pai']] = ($orc_compl[(int)$orc['id_orcamento_pai']] ?? 0) + 1; continue; }
+            $orc_por_numero[trim((string)$orc['numero_orcamento'])] = (int)$orc['id'];
+        }
+    } catch (Exception $e) { error_log('obras.php (orçamentos): ' . $e->getMessage()); }
+}
+
 // Estado normalizado (o formulário grava "Em Curso"; registos antigos podem ter "Em curso")
 function estadoChave($estado) {
     $e = (string)$estado;
@@ -299,6 +311,7 @@ $csrf = gerar_csrf_token();
         .a-comp i { color: #27ae60; }
         .a-desp i { color: #c0392b; }
         .a-res i { color: #34495e; }
+        .a-orc i { color: #b32a2a; }
 
         .obra-rodape { display: flex; justify-content: flex-end; gap: 6px; }
         .btn-peq { border: 1px solid #e1e5ea; background: #fff; color: #576574; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
@@ -451,6 +464,11 @@ $csrf = gerar_csrf_token();
                             <?php endif; ?>
 
                             <nav class="atalhos" aria-label="Atalhos da obra">
+                                <?php
+                                $id_orc = !empty($o['id_orcamento']) ? (int)$o['id_orcamento'] : ($orc_por_numero[trim((string)($o['referencia_obra'] ?? ''))] ?? 0);
+                                if ($ve_orcamentos && $id_orc): $n_c = $orc_compl[$id_orc] ?? 0; ?>
+                                    <a class="atalho a-orc" href="orcamento_form.php?id=<?= $id_orc ?>" title="Abrir o orçamento<?= $n_c ? ' (tem ' . $n_c . ' complementar' . ($n_c > 1 ? 'es' : '') . ')' : '' ?>"><i class="fa-solid fa-file-invoice-dollar"></i>Orçamento<?= $n_c ? ' +' . $n_c : '' ?></a>
+                                <?php endif; ?>
                                 <a class="atalho a-plan" href="obras.php?sync_plan=1&amp;obra_id=<?= $id ?>"><i class="fa-solid fa-list-check"></i>Planeamento</a>
                                 <a class="atalho a-mat" href="obra_material.php?id=<?= $id ?>" title="Material a aprovisionar"><i class="fa-solid fa-boxes-stacked"></i>Material</a>
                                 <a class="atalho a-fame" href="obra_fame.php?id=<?= $id ?>" title="Ficha de Aprovação de Material e Equipamento"><i class="fa-solid fa-clipboard-check"></i>FAME</a>
