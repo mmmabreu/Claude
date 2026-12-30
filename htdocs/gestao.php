@@ -1,8 +1,8 @@
 <?php
 session_start();
 require_once 'db.php';
-require_once 'obra_rotulo_comum.php';
-require_once 'servicos_comum.php';      // custo dos materiais dos serviços   // obras nas listas: nº | cliente | obra (com pesquisa)
+require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
+require_once 'servicos_comum.php';      // serviços: colunas novas e custo dos materiais
 
 // REGRA DE OURO: Funções centralizadas
 require_once 'functions.php';
@@ -271,6 +271,7 @@ function gestaoHorasServico($s) {
     return $min / 60;
 }
 if (!$obra_selecionada) {
+    servicosMigrar($pdo);   // cria as colunas novas dos serviços (valor_faturado, …) se ainda não existirem
     try {
         $sql_srv = "SELECT s.id, s.data_servico, s.h1_entrada, s.h1_saida, s.h2_entrada, s.h2_saida, s.em_garantia, s.faturado, s.assistencia_remota,
                            s.custo_refeicao_1, s.custo_refeicao_2, s.colaborador_2, s.trabalho_realizado, s.id_cliente, s.materiais, s.valor_faturado,
