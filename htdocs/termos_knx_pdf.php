@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 ob_start();
 session_start();
 if (!isset($_SESSION['user_id'])) {
@@ -37,9 +38,6 @@ try {
     die("Erro na BD: " . htmlspecialchars($e->getMessage()));
 }
 
-function pt($texto) {
-    return mb_convert_encoding((string)($texto ?? ''), 'windows-1252', 'UTF-8');
-}
 
 class PDF extends FPDF {
     public $titulo_doc;

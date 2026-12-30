@@ -4,4 +4,5 @@ Nada foi apagado: para recuperar uma página, copiar o ficheiro .txt para a past
 - gestao_financeira_obras.php  → substituída pela Gestão Central (gestao.php)
 - dashboard.php                → página inicial antiga (substituída por index.php)
 - topbar.php                   → cabeçalho antigo (substituído por header.php)
-- min_mab.png, min_psp2.png    → imagens sem uso
+- min_mab.png, min_psp2.png    → cópias reduzidas antigas do logótipo e do selo da PSP. Os PDF passaram a
+                                 criar estas cópias em imagens/pdf_cache/ (pdf_comum.php), por isso já não são usadas

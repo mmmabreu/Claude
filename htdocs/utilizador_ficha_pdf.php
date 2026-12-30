@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // REGRA DE OURO: Limpar qualquer espaço em branco ou lixo antes de gerar o PDF
 ob_start();
 session_start();
@@ -38,7 +39,6 @@ $direito = (int)($u['dias_ferias'] ?? 22);
 $perfis = ['admin' => 'Administrador (Acesso Total)', 'administrativo' => 'Administrativo', 'funcionario' => 'Funcionário', 'externo' => 'Externo (Parceiro / Subempreiteiro)'];
 $meses = [1 => 'Jan', 2 => 'Fev', 3 => 'Mar', 4 => 'Abr', 5 => 'Mai', 6 => 'Jun', 7 => 'Jul', 8 => 'Ago', 9 => 'Set', 10 => 'Out', 11 => 'Nov', 12 => 'Dez'];
 
-function pt($t) { return mb_convert_encoding((string)($t ?? ''), 'windows-1252', 'UTF-8'); }
 function eur($v) { return number_format((float)$v, 2, ',', '.') . ' €'; } // texto UTF-8: passa sempre por pt()
 function dataPT($d) { return !empty($d) ? date('d/m/Y', strtotime($d)) : '-'; }
 

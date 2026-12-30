@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // LISTA DE MATERIAL A COMPRAR — só para orçamentos Adjudicados
 // Fonte: linhas do Detalhe Interno com quantidade e preço de custo (material).
 // Linhas com vários artigos (composição) são separadas nos artigos que as compõem.
@@ -96,9 +97,6 @@ uasort($materiais, function ($a, $b) {
     return $r !== 0 ? $r : strcmp($a['unidade'], $b['unidade']);
 });
 
-function pt($texto) {
-    return mb_convert_encoding((string)($texto ?? ''), 'windows-1252', 'UTF-8');
-}
 function qtdFmt($v) {
     $v = (float)$v;
     return (floor($v) == $v) ? number_format($v, 0, ',', '.') : number_format($v, 2, ',', '.');

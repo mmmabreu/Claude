@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // LISTAGEM DE EQUIPAMENTO GERAL DA EMPRESA (PDF A4 horizontal)
 // equipamentos_lista_pdf.php?loc=todos | empresa | obra | emprestado  (o separador escolhido em equipamentos.php)
 // Em "todos" a lista sai agrupada por localização (Na empresa / Em obra / Emprestado).
@@ -53,7 +54,6 @@ foreach ($lista as $e) {
 }
 $grupos = array_filter($grupos);
 
-function pt($t) { return mb_convert_encoding((string)($t ?? ''), 'windows-1252', 'UTF-8'); }
 
 // Texto da localização (onde está e quem levou)
 function detalheLocal($e) {

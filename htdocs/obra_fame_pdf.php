@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // FAME — Ficha de Aprovação de Material e Equipamento (PDF A4 horizontal)
 // obra_fame_pdf.php?id=OBRA            → uma FAME por especialidade (cada uma começa numa página nova, com o seu número)
 // obra_fame_pdf.php?id=OBRA&esp=ITED   → só essa especialidade
@@ -51,7 +52,6 @@ if (!empty($_GET['lista_fichas'])) {
     exit;
 }
 
-function pt($t) { return mb_convert_encoding((string)($t ?? ''), 'windows-1252', 'UTF-8'); }
 
 $ref = $obra['referencia_obra'] ?: ($orc['numero_orcamento'] ?? (string)$id_obra);
 $rev = (int)$info['revisao'];

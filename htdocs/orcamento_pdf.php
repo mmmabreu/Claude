@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // REGRA DE OURO: Limpar qualquer espaço em branco ou lixo antes de gerar o PDF
 ob_start();
 session_start();
@@ -223,10 +224,6 @@ try {
     }
 } catch (Exception $e) { /* fica o texto de origem */ }
 
-function pt($texto) {
-    $texto = (string)($texto ?? '');
-    return mb_convert_encoding($texto, 'windows-1252', 'UTF-8');
-}
 
 // Calcular os totais dos Capítulos antecipadamente se for mapa de capítulos
 // Os capítulos podem ter vários níveis (3 → 3.1. → 3.1.1 → linhas). Um título "pertence" ao título anterior cujo

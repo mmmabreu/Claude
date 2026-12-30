@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // REGRA DE OURO: Limpar o buffer para evitar erros na geração do PDF
 ob_start();
 session_start();
@@ -123,9 +124,6 @@ if (empty($termo['obra_concelho']) && !empty($termo['obra_morada'])) {
 // ---------------------------------------------------------
 // FUNÇÕES AUXILIARES PARA PDF
 // ---------------------------------------------------------
-function pt($texto) {
-    return mb_convert_encoding((string)($texto ?? ''), 'windows-1252', 'UTF-8');
-}
 
 function truncate($text, $length) {
     if (mb_strlen($text, 'UTF-8') > $length) {
@@ -137,64 +135,6 @@ function truncate($text, $length) {
 // ---------------------------------------------------------
 // MAGIA ANTI-PESO: FUNÇÃO PARA REDUZIR RESOLUÇÃO DAS IMAGENS
 // ---------------------------------------------------------
-function otimizarImagem($ficheiro) {
-    if (!file_exists($ficheiro)) return false;
-    
-    $nome_otimizado = 'min_' . $ficheiro;
-    
-    // Se a imagem miniatura já foi gerada no passado, usa-a e poupa recursos!
-    if (file_exists($nome_otimizado)) {
-        return $nome_otimizado;
-    }
-
-    $info = @getimagesize($ficheiro);
-    if (!$info) return $ficheiro; // Se não conseguir ler, devolve a original
-    
-    $largura = $info[0];
-    $altura = $info[1];
-    $tipo = $info[2]; // 2 = JPG, 3 = PNG
-    
-    $max_largura = 350; // Largura limite em pixels (perfeita para imprimir a poucos centímetros)
-    
-    // Se a imagem já for pequena, não vale a pena fazer nada
-    if ($largura <= $max_largura) {
-        return $ficheiro; 
-    }
-    
-    $nova_largura = $max_largura;
-    $nova_altura = floor(($altura / $largura) * $nova_largura);
-    
-    $nova_img = imagecreatetruecolor($nova_largura, $nova_altura);
-    
-    if ($tipo == IMAGETYPE_PNG) {
-        imagealphablending($nova_img, false);
-        imagesavealpha($nova_img, true);
-        $transparente = imagecolorallocatealpha($nova_img, 255, 255, 255, 127);
-        imagefilledrectangle($nova_img, 0, 0, $nova_largura, $nova_altura, $transparente);
-        $origem = @imagecreatefrompng($ficheiro);
-    } elseif ($tipo == IMAGETYPE_JPEG) {
-        $origem = @imagecreatefromjpeg($ficheiro);
-    } else {
-        return $ficheiro; // Ignora se for outro formato
-    }
-    
-    if ($origem) {
-        if ($tipo == IMAGETYPE_PNG) imagealphablending($origem, true);
-        imagecopyresampled($nova_img, $origem, 0, 0, 0, 0, $nova_largura, $nova_altura, $largura, $altura);
-        
-        if ($tipo == IMAGETYPE_PNG) {
-            imagepng($nova_img, $nome_otimizado, 9); // Nível máximo de compressão PNG
-        } else {
-            imagejpeg($nova_img, $nome_otimizado, 80); // Qualidade JPG aceitável
-        }
-        
-        imagedestroy($nova_img);
-        imagedestroy($origem);
-        return $nome_otimizado;
-    }
-    
-    return $ficheiro;
-}
 
 // ---------------------------------------------------------
 // CONFIGURAÇÃO DO MOTOR CAMALEÃO (LARGURAS DINÂMICAS)

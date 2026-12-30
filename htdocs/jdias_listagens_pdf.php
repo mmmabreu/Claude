@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // REGRA DE OURO: Limpar qualquer espaço em branco antes do PDF
 ob_start();
 session_start();
@@ -63,10 +64,6 @@ try {
     die("Erro na BD: " . htmlspecialchars($e->getMessage()));
 }
 
-function pt($texto) {
-    $texto = (string)($texto ?? '');
-    return mb_convert_encoding($texto, 'windows-1252', 'UTF-8');
-}
 
 // Determinar o Título do PDF
 $tituloDoc = "LISTAGEM GERAL - " . strtoupper($tipo);

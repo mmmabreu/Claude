@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // MANUAL DE OPERAÇÃO E MANUTENÇÃO DO SISTEMA DE ALARME DE INTRUSÃO
 // Gerado automaticamente a partir da ficha de intrusão (termos_intrusao + equipamentos + cliente).
 ini_set('display_errors', 1);
@@ -23,7 +24,6 @@ $MORADA_EMPRESA = "Rua Damião de Góis, 205, Braga";
 $EMAIL_EMPRESA  = "geral@mabreu.pt";
 $REGISTO_PREVIO = "4944";
 
-function pt($t) { return mb_convert_encoding((string)($t ?? ''), 'windows-1252', 'UTF-8'); }
 
 function pegar($arr, $chaves, $default = '') {
     foreach ($chaves as $k) {

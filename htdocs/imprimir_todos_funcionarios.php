@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // REGRA DE OURO: Limpar o buffer para evitar erros de ZIP/PDF
 ob_start();
 session_start();
@@ -22,9 +23,6 @@ function calcHoras($entrada, $saida) {
     return ($t2 - $t1) / 3600;
 }
 
-function pt($texto) {
-    return mb_convert_encoding((string)($texto ?? ''), 'windows-1252', 'UTF-8');
-}
 
 class PDF extends FPDF {
     public $nome_func;

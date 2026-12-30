@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 /**
  * termo_pt_937_pdf.php
  * Imprime o Relatório-tipo INCM Modelo 937 preenchido com os dados do Relatório de PT.
@@ -50,11 +51,6 @@ $cabecalho = !empty($opc['cabecalho']);          // preencher condição, perío
 $dx = (float)str_replace(',', '.', (string)($opc['dx'] ?? 0)) * 72 / 25.4;   // afinação em mm -> pt
 $dy = (float)str_replace(',', '.', (string)($opc['dy'] ?? 0)) * 72 / 25.4;
 
-function pt($texto) {
-    $texto = (string)($texto ?? '');
-    $texto = str_replace(['Ω', 'φ', '…', '–', '—', '“', '”', '’'], ['Ohm', 'fi', '...', '-', '-', '"', '"', "'"], $texto);
-    return mb_convert_encoding($texto, 'windows-1252', 'UTF-8');
-}
 
 class PDF937 extends FPDF {
     public $dx = 0, $dy = 0;

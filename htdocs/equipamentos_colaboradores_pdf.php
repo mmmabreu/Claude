@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // LISTAGEM DE EQUIPAMENTO ENTREGUE AOS COLABORADORES (PDF A4 horizontal)
 // Separador "Equipamento por Colaborador" de equipamentos.php.
 // equipamentos_colaboradores_pdf.php            → todos os colaboradores (admin / administrativo)
@@ -52,7 +53,6 @@ uasort($grupos, function ($a, $b) use ($semAcentos) {
     return strnatcmp($semAcentos($a['nome']), $semAcentos($b['nome']));
 });
 
-function pt($t) { return mb_convert_encoding((string)($t ?? ''), 'windows-1252', 'UTF-8'); }
 
 class PDF extends FPDF {
     public $titulo = '';

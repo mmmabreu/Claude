@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // MATERIAL A APROVISIONAR — por obra (A4 horizontal)
 // Fonte: material da FAME da obra. Uma tabela com Especialidade, Designação, Fabricante, Referência, Un., Qtd.,
 // Qtd. fornecida, Diferença (Qtd. - fornecida), Nº documento e Data do documento,
@@ -35,7 +36,6 @@ try {
     ob_end_clean(); die("Erro na BD: " . htmlspecialchars($e->getMessage()));
 }
 
-function pt($t) { return mb_convert_encoding((string)($t ?? ''), 'windows-1252', 'UTF-8'); }
 // Mesma chave que obra_material.php (designação|unidade|fabricante|referência)
 if (!function_exists('chaveFornecido')) {
     function chaveFornecido($m) {

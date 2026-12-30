@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // COMUNICAÇÃO DE INSTALAÇÃO DE ALARME À PSP/GNR
 // (Lei n.º 34/2013, de 16 de maio, art. 11.º, n.º 1 - alterada pela Lei n.º 46/2019, de 8 de julho)
 // Réplica do impresso oficial, já preenchida com os dados da ficha de intrusão.
@@ -29,9 +30,6 @@ $LOCALIDADE_ASSINATURA = 'Braga';
 // ---------------------------------------------------------
 // FUNÇÕES AUXILIARES
 // ---------------------------------------------------------
-function pt($texto) {
-    return mb_convert_encoding((string)($texto ?? ''), 'windows-1252', 'UTF-8');
-}
 
 // Minúsculas e sem acentos (para procurar "sirene exterior", "pânico", etc.)
 function norm($s) {
@@ -88,48 +86,6 @@ function classificarTelefones($cli) {
 }
 
 // Otimizador de imagens (igual ao dos outros PDFs)
-function otimizarImagem($ficheiro) {
-    if (!file_exists($ficheiro)) return false;
-
-    $nome_otimizado = 'min_' . $ficheiro;
-    if (file_exists($nome_otimizado)) return $nome_otimizado;
-
-    $info = @getimagesize($ficheiro);
-    if (!$info) return $ficheiro;
-
-    $largura = $info[0];
-    $altura = $info[1];
-    $tipo = $info[2];
-
-    $max_largura = 700;
-    if ($largura <= $max_largura) return $ficheiro;
-
-    $nova_largura = $max_largura;
-    $nova_altura = floor(($altura / $largura) * $nova_largura);
-    $nova_img = imagecreatetruecolor($nova_largura, $nova_altura);
-
-    if ($tipo == IMAGETYPE_PNG) {
-        imagealphablending($nova_img, false);
-        imagesavealpha($nova_img, true);
-        $transparente = imagecolorallocatealpha($nova_img, 255, 255, 255, 127);
-        imagefilledrectangle($nova_img, 0, 0, $nova_largura, $nova_altura, $transparente);
-        $origem = @imagecreatefrompng($ficheiro);
-    } elseif ($tipo == IMAGETYPE_JPEG) {
-        $origem = @imagecreatefromjpeg($ficheiro);
-    } else {
-        return $ficheiro;
-    }
-
-    if ($origem) {
-        if ($tipo == IMAGETYPE_PNG) imagealphablending($origem, true);
-        imagecopyresampled($nova_img, $origem, 0, 0, 0, 0, $nova_largura, $nova_altura, $largura, $altura);
-        if ($tipo == IMAGETYPE_PNG) { imagepng($nova_img, $nome_otimizado, 9); }
-        else { imagejpeg($nova_img, $nome_otimizado, 80); }
-        imagedestroy($nova_img); imagedestroy($origem);
-        return $nome_otimizado;
-    }
-    return $ficheiro;
-}
 
 // ---------------------------------------------------------
 // LER DADOS
@@ -340,7 +296,7 @@ $pdf->SetXY(14.85, 24.4);
 $pdf->Cell(180.04, 3.4, pt('Comunicação prevista no n.º 1 do Artigo 11º da Lei n.º 34/2013 de 16 de maio, alterada e republicada pela Lei n.º 46/2019 de 8 de julho'), 0, 0, 'C');
 
 // Logótipo da Polícia de Segurança Pública
-$psp = otimizarImagem('psp2.png');
+$psp = otimizarImagem('psp2.png', 700);
 if ($psp && file_exists($psp)) { $pdf->Image($psp, 19.12, 36.55, 71.3); }
 
 // Quadro "REGISTO NA SUBUNIDADE POLICIAL" (uso exclusivo da PSP/GNR)

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // 1. REGRA DE OURO: Prevenir a corrupção do PDF por espaços em branco ou erros indesejados
 ob_start();
 session_start();
@@ -63,10 +64,6 @@ try {
 }
 
 // 4. REGRA DE OURO: Funções de processamento
-function pt($texto) {
-    $texto = (string)($texto ?? '');
-    return iconv('UTF-8', 'windows-1252//TRANSLIT', $texto);
-}
 
 // --- FUNÇÃO PARA DETETAR MASCULINO/FEMININO DO NOME DA OBRA ---
 function obterPreposicao($nome) {
@@ -90,48 +87,6 @@ function obterPreposicao($nome) {
 }
 
 // --- MAGIA ANTI-PESO: OTIMIZAÇÃO DE IMAGENS ---
-function otimizarImagem($ficheiro) {
-    if (!file_exists($ficheiro)) return false;
-    $nome_otimizado = 'min_' . $ficheiro;
-    if (file_exists($nome_otimizado)) return $nome_otimizado;
-    
-    $info = @getimagesize($ficheiro);
-    if (!$info) return $ficheiro;
-    
-    $largura = $info[0];
-    $altura = $info[1];
-    $tipo = $info[2];
-    $max_largura = 350;
-    
-    if ($largura <= $max_largura) return $ficheiro; 
-    
-    $nova_largura = $max_largura;
-    $nova_altura = floor(($altura / $largura) * $nova_largura);
-    $nova_img = imagecreatetruecolor($nova_largura, $nova_altura);
-    
-    if ($tipo == IMAGETYPE_PNG) {
-        imagealphablending($nova_img, false);
-        imagesavealpha($nova_img, true);
-        $transparente = imagecolorallocatealpha($nova_img, 255, 255, 255, 127);
-        imagefilledrectangle($nova_img, 0, 0, $nova_largura, $nova_altura, $transparente);
-        $origem = @imagecreatefrompng($ficheiro);
-    } elseif ($tipo == IMAGETYPE_JPEG) {
-        $origem = @imagecreatefromjpeg($ficheiro);
-    } else {
-        return $ficheiro;
-    }
-    
-    if ($origem) {
-        if ($tipo == IMAGETYPE_PNG) imagealphablending($origem, true);
-        imagecopyresampled($nova_img, $origem, 0, 0, 0, 0, $nova_largura, $nova_altura, $largura, $altura);
-        if ($tipo == IMAGETYPE_PNG) imagepng($nova_img, $nome_otimizado, 9);
-        else imagejpeg($nova_img, $nome_otimizado, 80);
-        imagedestroy($nova_img);
-        imagedestroy($origem);
-        return $nome_otimizado;
-    }
-    return $ficheiro;
-}
 
 // INICIALIZAR PDF
 $pdf = new Fpdi();

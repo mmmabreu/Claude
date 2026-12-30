@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // REGRA DE OURO: Limpar o buffer para evitar erros de PDF
 ob_start();
 session_start();
@@ -167,9 +168,6 @@ $total_receber_mes = $ordenado_mensal + $sub_alimentacao_total + $totais['almoco
 $str_horas_final = number_format($totais['horas'], 1, ',', '') . 'h | ' . $horas_esperadas . 'h | ' . $horas_lei . 'h';
 // ---------------------------------------------------------
 
-function pt($texto) {
-    return mb_convert_encoding((string)($texto ?? ''), 'windows-1252', 'UTF-8');
-}
 
 class PDF extends FPDF {
     public $nome_func;

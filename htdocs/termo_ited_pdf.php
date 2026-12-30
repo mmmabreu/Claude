@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // =====================================================================
 // TERMO ITED — PDF
 //   termo_ited_pdf.php?id=N&doc=termo     → Termo de responsabilidade de execução da instalação ITED (A4 vertical)
@@ -28,7 +29,6 @@ try {
 }
 if (!$t) { ob_end_clean(); die("Termo ITED não encontrado."); }
 
-function pt($s) { return mb_convert_encoding((string)($s ?? ''), 'windows-1252', 'UTF-8'); }
 function dataPT($d) { return $d ? date('d/m/Y', strtotime($d)) : '-'; }
 function dataExtenso($d) {
     $m = [1 => 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];

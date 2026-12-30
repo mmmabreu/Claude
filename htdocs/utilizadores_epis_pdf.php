@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 ob_start();
 session_start();
 require_once 'db.php';
@@ -43,9 +44,6 @@ $stmt_epi = $pdo->prepare("SELECT ref, MAX(data_entrega) as ultima_data FROM uti
 $stmt_epi->execute([$id_user]);
 $datas_historico = $stmt_epi->fetchAll(PDO::FETCH_KEY_PAIR); 
 
-function pt($texto) {
-    return mb_convert_encoding($texto, 'windows-1252', 'UTF-8');
-}
 
 class PDF_EPI extends FPDF {
     function Header() {

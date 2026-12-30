@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // MANUAL DE OPERAÇÃO E MANUTENÇÃO DO SISTEMA DE VIDEOVIGILÂNCIA (CCTV)
 // Gerado automaticamente a partir da ficha CCTV (termos_cctv + camaras_json + cliente).
 // Por segurança, este manual NUNCA imprime palavras-passe, utilizadores nem IPs (ficam só na ficha técnica).
@@ -24,7 +25,6 @@ $MORADA_EMPRESA = "Rua Damião de Góis, 205, Braga";
 $EMAIL_EMPRESA  = "geral@mabreu.pt";
 $REGISTO_PREVIO = "4944";
 
-function pt($t) { return mb_convert_encoding((string)($t ?? ''), 'windows-1252', 'UTF-8'); }
 
 function pegar($arr, $chaves, $default = '') {
     foreach ($chaves as $k) {

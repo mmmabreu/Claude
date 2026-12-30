@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 ob_start();
 session_start();
 
@@ -69,10 +70,6 @@ if (!empty($relatorio['h2_entrada'])) {
     $txt_h2 = "\n" . date('H:i', strtotime($relatorio['h2_entrada'])) . 'h > ' . date('H:i', strtotime($relatorio['h2_saida'])) . 'h';
 }
 
-function pt($texto) {
-    $texto = (string)($texto ?? '');
-    return mb_convert_encoding($texto, 'windows-1252', 'UTF-8');
-}
 
 // CLASSE PDF CUSTOMIZADA MAB
 class PDF extends FPDF {

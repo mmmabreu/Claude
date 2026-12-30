@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // REGISTO DE INSTALAÇÃO — CONTROLO DE ACESSOS (uma ou várias controladoras, qualquer marca)
 // tipo=cliente (por defeito) → sem passwords | tipo=interno → com passwords
 ob_start();
@@ -53,7 +54,6 @@ try {
 $referencia = $r['referencia'] ?: ('#' . $r['id']);
 $testes = json_decode((string)($r['testes'] ?? ''), true) ?: [];
 
-function pt($t) { return mb_convert_encoding((string)($t ?? ''), 'windows-1252', 'UTF-8'); }
 function d($v) { return ($v === null || $v === '') ? '-' : $v; }
 function dataPT($v) { return !empty($v) ? date('d/m/Y', strtotime($v)) : '-'; }
 

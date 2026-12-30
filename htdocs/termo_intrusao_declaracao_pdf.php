@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // LIGAR EXIBIÇÃO DE ERROS PARA PREVENIR O ERROR 500 (TELA BRANCA)
 ini_set('display_errors', 1);
 ini_set('display_startup_errors', 1);
@@ -59,9 +60,6 @@ try {
     die("Erro na Base de Dados: " . $e->getMessage());
 }
 
-function pt($texto) {
-    return mb_convert_encoding($texto ?? '', 'windows-1252', 'UTF-8');
-}
 
 class PDF_PSP extends FPDF {
     function Header() {

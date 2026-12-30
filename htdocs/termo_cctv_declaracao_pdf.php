@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // DECLARAÇÃO DE INSTALAÇÃO (modelo PSP) — VIDEOVIGILÂNCIA / CCTV
 // Mesmo modelo melhorado da Intrusão: linhas agrupadas, rodapé fixo e controlo de quebra de página.
 // LIGAR EXIBIÇÃO DE ERROS PARA PREVENIR O ERROR 500 (TELA BRANCA)
@@ -62,9 +63,6 @@ if (!empty($termo['camaras_json'])) {
     $equipamentos = json_decode($termo['camaras_json'], true) ?: [];
 }
 
-function pt($texto) {
-    return mb_convert_encoding($texto ?? '', 'windows-1252', 'UTF-8');
-}
 
 class PDF_PSP extends FPDF {
     function Header() {

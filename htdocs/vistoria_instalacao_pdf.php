@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 ob_start();
 session_start();
 if (!isset($_SESSION['user_id'])) {
@@ -66,9 +67,6 @@ $referencia = trim((string)($vistoria['referencia'] ?? ''));
 if ($referencia === '') $referencia = trim((string)($vistoria['referencia_obra'] ?? ''));
 if ($referencia === '') $referencia = (string)$vistoria['id'];
 
-function pt($texto) {
-    return mb_convert_encoding((string)($texto ?? ''), 'windows-1252', 'UTF-8');
-}
 require_once 'fotos_pdf_comum.php';   // fotografias no PDF
 
 function labelReferenciaPiso($ref, $pisos) {

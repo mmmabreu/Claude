@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // REGRA DE OURO: Limpar qualquer espaço em branco ou lixo antes de gerar o PDF
 ob_start();
 session_start();
@@ -140,9 +141,6 @@ try {
 // =====================================================================
 // PDF
 // =====================================================================
-function pt($texto) {
-    return mb_convert_encoding((string)($texto ?? ''), 'windows-1252', 'UTF-8');
-}
 function num1($v) { return number_format((float)$v, 1, ',', ''); }
 function num2($v) { return number_format((float)$v, 2, ',', '.'); }
 
