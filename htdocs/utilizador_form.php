@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 session_start();
 require_once 'db.php';
 require_once 'functions.php';
@@ -43,14 +44,6 @@ $id_edit = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 $modo_editar = !empty($id_edit);
 $mensagem = ''; $tipo_mensagem = '';
 
-function validarNIF($nif) {
-    if (!preg_match("/^[0-9]{9}$/", $nif)) return false;
-    $soma = 0;
-    for ($i = 0; $i < 8; $i++) { $soma += $nif[$i] * (9 - $i); }
-    $resto = $soma % 11;
-    $digito_controlo = ($resto < 2) ? 0 : 11 - $resto;
-    return $digito_controlo == $nif[8];
-}
 
 $v_nome = ''; $v_nif = ''; $v_email = ''; $v_telefone = '';
 $v_cargo = ''; $v_perfil = 'funcionario'; $v_username = ''; $v_ativo = 1;
@@ -131,7 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $v_password = trim($_POST['cred_password'] ?? ''); 
     }
 
-    if (!validarNIF($v_nif)) {
+    if (!validarNIF($v_nif, false)) {   // NIF obrigatório na ficha do funcionário
         $mensagem = "O NIF introduzido não é válido."; $tipo_mensagem = "erro";
     } elseif (!preg_match("/^[0-9]{9}$/", $v_telefone)) {
         $mensagem = "O telefone deve ter exatamente 9 algarismos."; $tipo_mensagem = "erro";

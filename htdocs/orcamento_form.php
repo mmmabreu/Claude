@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 // LIGAR EXIBIÇÃO DE ERROS PARA DETETAR O PROBLEMA DO ERROR 500
 ini_set('display_errors', 1);
 ini_set('display_startup_errors', 1);
@@ -115,20 +116,6 @@ if (!function_exists('permitirNifConsumidorFinal')) {
 }
 
 // Proteção contra duplicação de funções
-if (!function_exists('validarNIF')) {
-    function validarNIF($nif) {
-        if (empty(trim($nif))) return true;
-        if ($nif === '999999990') return true;
-        if (!preg_match("/^[0-9]{9}$/", $nif)) return false;
-        $primeiros_digitos = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
-        if (!in_array($nif[0], $primeiros_digitos)) return false;
-        $soma = 0;
-        for ($i = 0; $i < 8; $i++) { $soma += $nif[$i] * (9 - $i); }
-        $resto = $soma % 11;
-        $digito_controlo = ($resto < 2) ? 0 : 11 - $resto;
-        return $digito_controlo == $nif[8];
-    }
-}
 
 if (!function_exists('limparNumero')) {
     function limparNumero($num) {

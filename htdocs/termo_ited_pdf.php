@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // =====================================================================
 // TERMO ITED — PDF
@@ -29,7 +30,6 @@ try {
 }
 if (!$t) { ob_end_clean(); die("Termo ITED não encontrado."); }
 
-function dataPT($d) { return $d ? date('d/m/Y', strtotime($d)) : '-'; }
 function dataExtenso($d) {
     $m = [1 => 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
     $ts = strtotime($d ?: date('Y-m-d'));
@@ -106,7 +106,7 @@ if ($doc === 'termo') {
     $pdf->Pares([['Edifício:', $edificio], ['Tipo:', $t['tipo_edificio'] . ($t['n_fogos'] !== null && $t['n_fogos'] !== '' ? ' · ' . $t['n_fogos'] . ' fogo(s)/fração(ões)' : '')]]);
     $pdf->Pares([['Morada:', $morada]]);
     if (!isset($t['tem_projeto']) || (int)$t['tem_projeto'] === 1)
-        $pdf->Pares([['Projetista ITED:', $t['projetista_nome']], ['Inscrição / data:', trim($t['projetista_inscricao'] . ($t['projeto_data'] ? ' · ' . dataPT($t['projeto_data']) : ''))]]);
+        $pdf->Pares([['Projetista ITED:', $t['projetista_nome']], ['Inscrição / data:', trim($t['projetista_inscricao'] . ($t['projeto_data'] ? ' · ' . dataPT($t['projeto_data'], '-') : ''))]]);
     else
         $pdf->Pares([['Projeto ITED:', 'Sem projeto ITED']]);
     $pdf->Pares([['Técnico ITED:', $t['tecnico_nome']], ['Inscrição ANACOM:', $t['tecnico_inscricao']]]);
@@ -136,8 +136,8 @@ if ($doc === 'termo') {
     $pdf->Caixa('OBRA');
     $pdf->Pares([['Dono de obra:', (string)$t['cliente_nome']], ['Edifício:', $edificio], ['Morada:', $morada]]);
     $pdf->Caixa('ENSAIO');
-    $pdf->Pares([['Equipamento:', $t['equip_teste']], ['N.º de série:', $t['equip_serie']], ['Calibração:', dataPT($t['equip_calibracao'])]]);
-    $pdf->Pares([['Data dos ensaios:', dataPT($t['data_ensaios'] ?: $t['data_emissao'])], ['Técnico:', $t['tecnico_nome']], ['Inscrição ANACOM:', $t['tecnico_inscricao']]]);
+    $pdf->Pares([['Equipamento:', $t['equip_teste']], ['N.º de série:', $t['equip_serie']], ['Calibração:', dataPT($t['equip_calibracao'], '-')]]);
+    $pdf->Pares([['Data dos ensaios:', dataPT($t['data_ensaios'] ?: $t['data_emissao'], '-')], ['Técnico:', $t['tecnico_nome']], ['Inscrição ANACOM:', $t['tecnico_inscricao']]]);
     $pdf->Pares([['Norma / limite:', $t['norma_teste']]]);
     if (trim((string)($t['cabo_texto'] ?? '')) !== '') $pdf->Pares([['Cabo instalado:', $t['cabo_texto']]]);
 

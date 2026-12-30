@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 // =====================================================================
 // TERMO SCIE (formulário)
 // Cada equipamento pode ser ligado a um artigo da TABELA DE PREÇOS (coluna "Artigo"): ao escolher, preenche a
@@ -145,16 +146,6 @@ if (!$modo_editar && $id_duplicar && !isset($_GET['ajax_save'])) {
 }
 
 // --- UTILITÁRIOS DE NIF ---
-function validarNIF($nif) {
-    $nif = preg_replace('/[^0-9]/', '', $nif);
-    if (strlen($nif) != 9) return false;
-    $ignoreList = ['000000000', '111111111', '222222222', '333333333', '444444444', '555555555', '666666666', '777777777', '888888888', '999999999'];
-    if (in_array($nif, $ignoreList)) return false;
-    $added = $nif[0]*9 + $nif[1]*8 + $nif[2]*7 + $nif[3]*6 + $nif[4]*5 + $nif[5]*4 + $nif[6]*3 + $nif[7]*2;
-    $checkDigit = 11 - ($added % 11);
-    if ($checkDigit >= 10) $checkDigit = 0;
-    return $checkDigit == $nif[8];
-}
 
 // REGRA DE OURO 6: número previsto (só é gasto ao gravar — numerador_comum.php)
 $referencia_gerada = numeroProjetoSugerido($pdo);

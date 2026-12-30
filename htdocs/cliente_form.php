@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 session_start();
 require_once 'db.php';
 
@@ -101,27 +102,6 @@ if (!function_exists('permitirNifConsumidorFinal')) {
 define('NIF_CONSUMIDOR_FINAL', '999999990');
 
 // --- FUNÇÃO PARA VALIDAR NIF PT ---
-function validarNIF($nif) {
-    $nif = preg_replace('/[^0-9]/', '', $nif);
-    
-    if (empty(trim($nif))) return true;
-    // Exceções permitidas (Consumidor final genérico ou desconhecido)
-    if ($nif === '999999990' || $nif === '666666666') return true;
-    if (strlen($nif) != 9) return false;
-
-    $primeiros_digitos = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
-    if (!in_array($nif[0], $primeiros_digitos)) return false;
-
-    $soma = 0;
-    for ($i = 0; $i < 8; $i++) { 
-        $soma += $nif[$i] * (9 - $i); 
-    }
-    
-    $resto = $soma % 11;
-    $digito_controlo = ($resto < 2) ? 0 : 11 - $resto;
-
-    return $digito_controlo == $nif[8];
-}
 
 // --- PROCESSAMENTO DO FORMULÁRIO ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

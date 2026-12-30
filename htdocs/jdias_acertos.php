@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 // FORÇAR EXIBIÇÃO DE ERROS BÁSICOS
 ini_set('display_errors', 1);
 ini_set('display_startup_errors', 1);
@@ -38,10 +39,6 @@ try {
         }
     }
 
-    function tabelaExiste($pdo, $tabela) {
-        $st = $pdo->query("SHOW TABLES LIKE " . $pdo->quote($tabela));
-        return $st && $st->rowCount() > 0;
-    }
 
     // --- 1. CRIAÇÃO DE TABELA E COLUNAS NECESSÁRIAS ---
     try {

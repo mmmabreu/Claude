@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 session_start();
 require_once 'db.php';
 
@@ -16,17 +17,6 @@ if (!$is_admin) {
 }
 
 // Funções auxiliares de formatação (iguais às da gestao.php)
-function formatNumberToPT($num, $dec = 2) {
-    if ($num === null || $num === '') return '';
-    return number_format((float)$num, $dec, ',', ' ');
-}
-function formatHoras($horas_dec) {
-    $horas_dec = (float)$horas_dec;
-    $h = floor($horas_dec);
-    $m = round(($horas_dec - $h) * 60);
-    if ($m == 60) { $h++; $m = 0; }
-    return $h . 'h ' . str_pad($m, 2, '0', STR_PAD_LEFT) . 'm';
-}
 
 $EMPRESA_NOME   = 'm.Abreu – Instalações Técnicas, Unipessoal, Lda.';
 $EMPRESA_RODAPE = 'Rua Damião de Góis, 205 | 4700-028 Braga | NIF: 514414120 | geral@mabreu.pt | +351 912 854 950';

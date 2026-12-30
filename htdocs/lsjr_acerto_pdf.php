@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // REGRA DE OURO: Limpar qualquer espaço em branco ou lixo antes de gerar o PDF
 ob_start();
@@ -24,13 +25,6 @@ if ($id_acerto <= 0) {
     die("Acerto inválido.");
 }
 
-function tabelaExiste($pdo, $tabela) {
-    try {
-        return (bool)$pdo->query("SHOW TABLES LIKE " . $pdo->quote($tabela))->fetchColumn();
-    } catch (Exception $e) {
-        return false;
-    }
-}
 
 // --- BUSCAR O ACERTO E OS SEUS DOCUMENTOS ---
 try {
@@ -83,9 +77,6 @@ try {
 // Função de encoding para FPDF
 function eur($v) {
     return number_format((float)$v, 2, ',', '.') . ' €';
-}
-function dataPT($d) {
-    return !empty($d) ? date('d/m/Y', strtotime($d)) : '';
 }
 
 // --- CLASSE PDF CUSTOMIZADA ---

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // REGISTO DE INSTALAÇÃO — CONTROLO DE ACESSOS (uma ou várias controladoras, qualquer marca)
 // tipo=cliente (por defeito) → sem passwords | tipo=interno → com passwords
@@ -55,7 +56,6 @@ $referencia = $r['referencia'] ?: ('#' . $r['id']);
 $testes = json_decode((string)($r['testes'] ?? ''), true) ?: [];
 
 function d($v) { return ($v === null || $v === '') ? '-' : $v; }
-function dataPT($v) { return !empty($v) ? date('d/m/Y', strtotime($v)) : '-'; }
 
 class PDF extends FPDF {
     public $titulo_doc;
@@ -137,7 +137,7 @@ $morada_cli = trim(($r['cliente_morada'] ?? '') . ' ' . ($r['cliente_cp'] ?? '')
 $pdf->Titulo('CLIENTE E LOCAL');
 $pdf->Linha('Cliente:', $r['cliente_nome'], 'NIF:', $r['cliente_nif']);
 $pdf->Linha('Morada:', $morada_cli);
-$pdf->Linha('Obra:', $r['obra_nome'], 'Data Instalação:', dataPT($r['data_instalacao']));
+$pdf->Linha('Obra:', $r['obra_nome'], 'Data Instalação:', dataPT($r['data_instalacao'], '-'));
 $pdf->Linha('Local da Instalação:', $r['local_instalacao'] ?: $r['obra_morada']);
 if (!empty($r['gps'])) $pdf->Linha('Coordenadas GPS:', $r['gps']);
 $pdf->Linha('Técnico:', $r['tecnico']);
@@ -201,7 +201,7 @@ foreach ($CA_TESTES as $k => $lbl) {
     $pdf->Cell(30, 6, pt($res !== '' ? $res : '-'), 'R,B', 1, 'C');
     $pdf->SetTextColor(0, 0, 0); $pdf->SetFont('Arial', '', 8.5);
 }
-$pdf->Linha('Entregue a:', $r['entregue_a'], 'Data de Entrega:', dataPT($r['data_entrega']));
+$pdf->Linha('Entregue a:', $r['entregue_a'], 'Data de Entrega:', dataPT($r['data_entrega'], '-'));
 
 // --- OBSERVAÇÕES ---
 if (!empty($r['observacoes'])) {

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 session_start();
 require_once 'db.php';
 
@@ -29,17 +30,6 @@ $primeiro_nome = explode(' ', trim($nome_completo))[0];
 
 function formataValor($valor) {
     return number_format((float)$valor, 2, ',', '.') . ' €';
-}
-function dataPT($d) {
-    return !empty($d) ? date('d/m/Y', strtotime($d)) : '';
-}
-function tabelaExiste($pdo, $tabela) {
-    try {
-        $st = $pdo->query("SHOW TABLES LIKE " . $pdo->quote($tabela));
-        return $st && $st->rowCount() > 0;
-    } catch (Exception $e) {
-        return false;
-    }
 }
 
 // --- FILTROS ---

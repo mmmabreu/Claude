@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 require_once __DIR__ . '/pdf_comum.php';   // pt() e otimizarImagem(): funções comuns dos PDF
 // REGRA DE OURO: Limpar qualquer espaço em branco ou lixo antes de gerar o PDF
 ob_start();
@@ -40,7 +41,6 @@ $perfis = ['admin' => 'Administrador (Acesso Total)', 'administrativo' => 'Admin
 $meses = [1 => 'Jan', 2 => 'Fev', 3 => 'Mar', 4 => 'Abr', 5 => 'Mai', 6 => 'Jun', 7 => 'Jul', 8 => 'Ago', 9 => 'Set', 10 => 'Out', 11 => 'Nov', 12 => 'Dez'];
 
 function eur($v) { return number_format((float)$v, 2, ',', '.') . ' €'; } // texto UTF-8: passa sempre por pt()
-function dataPT($d) { return !empty($d) ? date('d/m/Y', strtotime($d)) : '-'; }
 
 class PDF extends FPDF {
     public $titulo_doc;
@@ -140,7 +140,7 @@ $pdf->Campos([
     ['Cargo / Função', ($u['cargo'] ?? '') ?: '-'],
     ['Perfil de acesso', $perfis[$u['perfil'] ?? ''] ?? ($u['perfil'] ?? '')],
     ['Utilizador (login)', $u['username'] ?? ''],
-    ['Data de registo', !empty($u['data_registo']) ? dataPT($u['data_registo']) : '-'],
+    ['Data de registo', !empty($u['data_registo']) ? dataPT($u['data_registo'], '-') : '-'],
 ]);
 $pdf->Ln(3);
 
@@ -216,8 +216,8 @@ $pdf->SetDrawColor(220, 220, 220);
 foreach (['Início', 'Fim', 'Dias seguidos', 'Dias úteis', 'Estado'] as $i => $c) $pdf->Cell($lp[$i], 7, pt($c), 1, 0, 'C', true);
 $pdf->Ln();
 $linhas = [];
-foreach ($f['periodos'] as $p) $linhas[] = [$p['inicio'], dataPT($p['inicio']), dataPT($p['fim']), $p['dias'], $p['uteis'], $p['estado']];
-foreach ($f['pontes'] as $pd) $linhas[] = [$pd, dataPT($pd), dataPT($pd), 1, 1, ($pd <= $hoje ? 'Gozado' : 'Por gozar') . ' (ponte da empresa)'];
+foreach ($f['periodos'] as $p) $linhas[] = [$p['inicio'], dataPT($p['inicio'], '-'), dataPT($p['fim'], '-'), $p['dias'], $p['uteis'], $p['estado']];
+foreach ($f['pontes'] as $pd) $linhas[] = [$pd, dataPT($pd, '-'), dataPT($pd, '-'), 1, 1, ($pd <= $hoje ? 'Gozado' : 'Por gozar') . ' (ponte da empresa)'];
 usort($linhas, fn($a, $b) => strcmp($a[0], $b[0]));
 if (empty($linhas)) {
     $pdf->SetFont('Arial', 'I', 8.5);

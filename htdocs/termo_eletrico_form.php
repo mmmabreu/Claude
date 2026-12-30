@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 session_start();
 require_once 'db.php';
 require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
@@ -59,16 +60,6 @@ if (!$is_admin && !in_array('termos', $meus_acessos) && !in_array('termos_eletri
 $nome_completo = $_SESSION['nome'] ?? 'Utilizador';
 $primeiro_nome = explode(' ', trim($nome_completo))[0];
 
-function validarNIF($nif) {
-    $nif = preg_replace('/[^0-9]/', '', $nif);
-    if (strlen($nif) != 9) return false;
-    $ignoreList = ['000000000', '111111111', '222222222', '333333333', '444444444', '555555555', '666666666', '777777777', '888888888', '999999999'];
-    if (in_array($nif, $ignoreList)) return false;
-    $added = $nif[0]*9 + $nif[1]*8 + $nif[2]*7 + $nif[3]*6 + $nif[4]*5 + $nif[5]*4 + $nif[6]*3 + $nif[7]*2;
-    $checkDigit = 11 - ($added % 11);
-    if ($checkDigit >= 10) $checkDigit = 0;
-    return $checkDigit == $nif[8];
-}
 
 // Deteção do Modo: Criar vs Editar
 $id_termo = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);

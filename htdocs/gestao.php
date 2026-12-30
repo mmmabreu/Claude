@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 session_start();
 require_once 'db.php';
 require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
@@ -26,17 +27,6 @@ $nome_completo = $_SESSION['nome'] ?? 'Utilizador';
 $primeiro_nome = explode(' ', trim($nome_completo))[0];
 
 // Funções auxiliares de formatação
-function formatNumberToPT($num, $dec = 2) {
-    if ($num === null || $num === '') return '';
-    return number_format((float)$num, $dec, ',', ' ');
-}
-function formatHoras($horas_dec) {
-    $horas_dec = (float)$horas_dec;
-    $h = floor($horas_dec);
-    $m = round(($horas_dec - $h) * 60);
-    if ($m == 60) { $h++; $m = 0; }
-    return $h . 'h ' . str_pad($m, 2, '0', STR_PAD_LEFT) . 'm';
-}
 
 $obra_selecionada = filter_input(INPUT_GET, 'id_obra', FILTER_VALIDATE_INT);
 

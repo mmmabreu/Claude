@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
 session_start();
 require_once 'db.php';
 require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
@@ -31,18 +32,6 @@ try {
     $pdo->exec("ALTER TABLE termos_cctv ADD COLUMN IF NOT EXISTS codigo_acesso_app VARCHAR(80) NULL AFTER programa_visualizacao");
 } catch(Exception $e) {}
 
-function validarNIF($nif) {
-    if (empty(trim($nif))) return true;
-    if ($nif === '999999990') return true;
-    if (!preg_match("/^[0-9]{9}$/", $nif)) return false;
-    $primeiros_digitos = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
-    if (!in_array($nif[0], $primeiros_digitos)) return false;
-    $soma = 0;
-    for ($i = 0; $i < 8; $i++) { $soma += $nif[$i] * (9 - $i); }
-    $resto = $soma % 11;
-    $digito_controlo = ($resto < 2) ? 0 : 11 - $resto;
-    return $digito_controlo == $nif[8];
-}
 
 $mensagem = ''; 
 $tipo_mensagem = '';
