@@ -222,7 +222,18 @@ $sql = "SELECT s.id, s.id_cliente, s.data_servico, s.trabalho_realizado, s.em_ga
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $todos_servicos = $stmt->fetchAll(PDO::FETCH_ASSOC);
+// Todos juntos, por ordem alfabética do cliente (acentos tratados) e, dentro do cliente, do mais recente para o mais antigo
+$coll = class_exists('Collator') ? new Collator('pt_PT') : null;
+$sem_acentos = function ($t) { $t = trim((string)$t); $x = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $t); return mb_strtolower($x !== false ? $x : $t); };
+usort($todos_servicos, function ($a, $b) use ($coll, $sem_acentos) {
+    $na = trim((string)($a['cliente_nome'] ?? '')); $nb = trim((string)($b['cliente_nome'] ?? ''));
+    $c = $coll ? $coll->compare($na, $nb) : strcmp($sem_acentos($na), $sem_acentos($nb));
+    if ($c !== 0) return $c;
+    return [$b['data_servico'], (int)$b['id']] <=> [$a['data_servico'], (int)$a['id']];
+});
 
+$n_estado = ['realizado' => 0, 'faturado' => 0, 'garantia' => 0];
+foreach ($todos_servicos as $s_c) $n_estado[servicoEstado($s_c)]++;
 // SEPARAR POR CATEGORIAS
 $srv_nao_faturados = [];
 $srv_faturados = [];
@@ -239,16 +250,24 @@ foreach ($todos_servicos as $s) {
 }
 
 // Função auxiliar para renderizar a tabela
-function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
+// Estado de cada serviço (uma só lista; a linha mostra o estado com etiqueta e cor)
+function servicoEstado($s) {
+    if (!empty($s['em_garantia'])) return 'garantia';
+    if (!empty($s['faturado'])) return 'faturado';
+    return 'realizado';
+}
+
+function renderizarTabela($servicos_lista) {
     global $is_admin;
     if (count($servicos_lista) === 0) return ''; 
+    $ESTADOS = ['realizado' => ['Realizado', 'fa-screwdriver-wrench'], 'faturado' => ['Faturado', 'fa-file-invoice-dollar'], 'garantia' => ['Garantia', 'fa-shield-halved']];
     
     $html = "<div class='tabela-section'>";
-    $html .= "<h2 style='color: {$cor_titulo}; border-bottom: 2px solid {$cor_titulo}80;' class='section-title'>{$titulo}</h2>";
     $html .= "<div class='card'><div class='table-responsive'><table>";
     $html .= "<thead><tr>
                 <th class='col-pc' style='width: 100px;'>Data</th>
                 <th>Cliente</th>
+                <th style='width: 110px;'>Estado</th>
                 <th class='col-colab'>Colaborador</th>
                 <th class='col-pc'>Trabalho Realizado</th>
                 <th class='col-pc' style='width: 130px;'>Info</th>
@@ -280,10 +299,13 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
                     <button type='button' class='btn-delete' title='Apagar' onclick='abrirModalApagar({$s['id']})'><i class='fa-solid fa-trash-can'></i></button>
                   </div>";
 
-        $html .= "<tr>";
+        $est = servicoEstado($s);
+        $pesq = implode(' ', [$s['id'], $data_formatada, $s['cliente_nome'] ?? '', $s['colab1_nome'] ?? '', $s['colab2_nome'] ?? '', $s['trabalho_realizado'] ?? '', $s['fatura_num'] ?? '', $ESTADOS[$est][0], !empty($s['assistencia_remota']) ? 'remoto' : '']);
+        $html .= "<tr class='linha-{$est}' data-estado='{$est}' data-pesq='" . htmlspecialchars($pesq, ENT_QUOTES) . "'>";
         $html .= "<td class='col-pc' style='font-weight:600;'>{$data_formatada}</td>";
         $chk = ($is_admin && empty($s['faturado'])) ? "<input type='checkbox' class='chk-srv' value='" . (int)$s['id'] . "' data-cliente='" . (int)$s['id_cliente'] . "' title='Selecionar para passar a relatório de obra' onchange='atualizarSelecao()'> " : "";
         $html .= "<td style='font-weight: 600;'><div class='col-mobile mobile-data'>{$data_formatada}</div>{$chk}{$cliente}</td>";
+        $html .= "<td><span class='estado estado-{$est}'><i class='fa-solid {$ESTADOS[$est][1]}'></i> {$ESTADOS[$est][0]}</span></td>";
         $html .= "<td class='col-colab'>{$colab}</td>";
         $html .= "<td class='col-pc'>{$trabalho}</td>";
         $html .= "<td class='col-pc'>{$info}</td>";
@@ -291,6 +313,7 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
         $html .= "</tr>";
     }
     
+    $html .= "<tr id='sem-resultados' style='display:none;'><td colspan='7' style='text-align:center; padding:40px; color:#7f8c8d;'>Nenhum serviço encontrado.</td></tr>";
     $html .= "</tbody></table></div></div></div>";
     return $html;
 }
@@ -365,6 +388,23 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
         .alert-sucesso { background: #e8f5e9; color: #2e7d32; border: 1px solid #c8e6c9; }
 
         .tabela-section { margin-bottom: 40px; }
+        /* PESQUISA E FILTRO (igual aos Clientes) */
+        .barra { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 15px; }
+        .barra .pesq { flex: 1; min-width: 220px; position: relative; }
+        .barra .pesq i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #95a5a6; }
+        .barra input { width: 100%; padding: 12px 14px 12px 40px; border: 1px solid #dcdde1; border-radius: 8px; font-size: 14px; outline: none; font-family: inherit; }
+        .barra input:focus { border-color: #b32a2a; }
+        .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+        .chip { padding: 10px 14px; border: 1px solid #dcdde1; background: #fff; border-radius: 20px; font-size: 13px; font-weight: 600; color: #576574; cursor: pointer; font-family: inherit; }
+        .chip.ativo { background: #fdf2f2; border-color: #b32a2a; color: #b32a2a; }
+        .conta { font-size: 12px; color: #95a5a6; margin: -5px 0 12px; }
+        .estado { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+        .estado-realizado { background: #fdf2f2; color: #b32a2a; }
+        .estado-faturado { background: #eafaf1; color: #1e8449; }
+        .estado-garantia { background: #fef5e7; color: #d35400; }
+        tr.linha-realizado td:first-child { box-shadow: inset 4px 0 0 #b32a2a; }
+        tr.linha-faturado td:first-child { box-shadow: inset 4px 0 0 #27ae60; }
+        tr.linha-garantia td:first-child { box-shadow: inset 4px 0 0 #e67e22; }
         .section-title { font-size: 16px; text-transform: uppercase; padding-bottom: 5px; margin-bottom: 15px; margin-top: 0; }
         
         .card { background: #fff; border-radius: 12px; border: 1px solid #e1e5ea; box-shadow: 0 2px 10px rgba(0,0,0,0.02); overflow: hidden; }
@@ -435,6 +475,21 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
             .mobile-data { font-size: 11px; color: #7f8c8d; margin-bottom: 2px; font-weight: normal; }
             td { padding: 12px 10px; }
             .col-colab { font-size: 12px; }
+            .chips { width: 100%; }
+            .chip { flex: 1 1 45%; padding: 9px 6px; }
+            /* Telemóvel: cada serviço passa a cartão */
+            .tabela-section .card { background: transparent; border: none; box-shadow: none; }
+            .tabela-section table, .tabela-section tbody, .tabela-section tr, .tabela-section td { display: block; width: 100%; }
+            .tabela-section thead { display: none; }
+            .tabela-section tr { background: #fff; border: 1px solid #e1e5ea; border-radius: 12px; margin-bottom: 12px; padding: 8px 0; box-shadow: 0 2px 8px rgba(0,0,0,0.03); }
+            .tabela-section td { border: none; padding: 5px 14px; }
+            .tabela-section td.col-pc { display: none; }
+            .tabela-section td:first-child { box-shadow: none !important; }
+            .tabela-section .acoes { justify-content: flex-start !important; padding-top: 6px; border-top: 1px solid #f1f2f6; margin-top: 4px; }
+            tr.linha-realizado { border-left: 4px solid #b32a2a !important; }
+            tr.linha-faturado { border-left: 4px solid #27ae60 !important; }
+            tr.linha-garantia { border-left: 4px solid #e67e22 !important; }
+            #sem-resultados td { text-align: center; }
         }
     </style>
 </head>
@@ -489,9 +544,17 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
             <div class="card" style="text-align: center; padding: 40px; color: #7f8c8d;">Nenhum serviço registado para o período selecionado.</div>
         <?php else: ?>
             
-            <?= renderizarTabela($srv_nao_faturados, 'Realizados', '#b32a2a') ?>
-            <?= renderizarTabela($srv_faturados, 'Faturados', '#27ae60') ?>
-            <?= renderizarTabela($srv_garantia, 'Em Garantia', '#e67e22') ?>
+            <div class="barra">
+                <div class="pesq"><i class="fa-solid fa-magnifying-glass"></i><input type="search" id="pesquisa" placeholder="Pesquisar cliente, colaborador, trabalho, nº fatura, data…" autocomplete="off"></div>
+                <div class="chips">
+                    <button type="button" class="chip ativo" data-estado="">Todos (<?= count($todos_servicos) ?>)</button>
+                    <button type="button" class="chip" data-estado="realizado"><i class="fa-solid fa-screwdriver-wrench"></i> Realizados (<?= $n_estado['realizado'] ?>)</button>
+                    <button type="button" class="chip" data-estado="faturado"><i class="fa-solid fa-file-invoice-dollar"></i> Faturados (<?= $n_estado['faturado'] ?>)</button>
+                    <button type="button" class="chip" data-estado="garantia"><i class="fa-solid fa-shield-halved"></i> Garantia (<?= $n_estado['garantia'] ?>)</button>
+                </div>
+            </div>
+            <div class="conta" id="conta"></div>
+            <?= renderizarTabela($todos_servicos) ?>
 
         <?php endif; ?>
     </div>
@@ -631,5 +694,31 @@ function renderizarTabela($servicos_lista, $titulo, $cor_titulo) {
             document.addEventListener('click', function () { menu.classList.remove('aberto'); });
         })();
     </script>
+<script>
+// Pesquisa (sem acentos, várias palavras) + filtro por estado
+(function () {
+    const inp = document.getElementById('pesquisa'); if (!inp) return;
+    const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const linhas = [...document.querySelectorAll('tr[data-pesq]')];
+    const conta = document.getElementById('conta'), vazio = document.getElementById('sem-resultados');
+    let estado = '';
+    function filtrar() {
+        const termos = norm(inp.value).split(/\s+/).filter(Boolean);
+        let n = 0;
+        linhas.forEach(tr => {
+            const ok = (!estado || tr.dataset.estado === estado) && termos.every(t => norm(tr.dataset.pesq).includes(t));
+            tr.style.display = ok ? '' : 'none'; if (ok) n++;
+        });
+        if (vazio) vazio.style.display = n ? 'none' : '';
+        conta.textContent = n + (n === 1 ? ' serviço' : ' serviços');
+    }
+    inp.addEventListener('input', filtrar);
+    document.querySelectorAll('.chip').forEach(ch => ch.addEventListener('click', () => {
+        document.querySelectorAll('.chip').forEach(c => c.classList.remove('ativo'));
+        ch.classList.add('ativo'); estado = ch.dataset.estado; filtrar();
+    }));
+    filtrar();
+})();
+</script>
 </body>
 </html>
