@@ -97,6 +97,35 @@ try {
     $erro_tabelas = 'Não foi possível preparar as tabelas das compras. Avise o administrador.';
 }
 
+// ---------- AS COMPRAS TÊM DE CHEGAR À GESTÃO E ÀS DESPESAS DA OBRA ----------
+// A coluna obra_despesas.origem foi criada à mão; se for uma lista fechada (ENUM) sem 'Compra', a despesa
+// da compra ficava com a origem vazia e a Gestão não a contava. Alarga a coluna (sem mudar os valores),
+// repõe 'Compra' nessas despesas e cria a despesa das compras ativas desta obra que não a tenham.
+$compras_reparadas = 0;
+if (!$erro_tabelas) {
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM obra_despesas LIKE 'origem'")->fetch(PDO::FETCH_ASSOC);
+        if ($col && stripos((string)$col['Type'], 'enum(') === 0 && stripos((string)$col['Type'], "'Compra'") === false) {
+            $pdo->exec("ALTER TABLE obra_despesas MODIFY COLUMN origem VARCHAR(20) " . ($col['Null'] === 'NO' ? 'NOT NULL' : 'NULL') . " DEFAULT 'Manual'");
+        }
+        $compras_reparadas += $pdo->exec("UPDATE obra_despesas d JOIN compras c ON c.id = d.id_compra SET d.origem = 'Compra'
+                                          WHERE d.id_compra IS NOT NULL AND (d.origem IS NULL OR d.origem <> 'Compra') AND c.estado = 'Ativa'");
+        if ($id_obra) {
+            $st_f = $pdo->prepare("SELECT c.* FROM compras c WHERE c.id_obra = ? AND c.estado = 'Ativa'
+                                   AND NOT EXISTS (SELECT 1 FROM obra_despesas d WHERE d.id_compra = c.id AND d.origem = 'Compra')");
+            $st_f->execute([$id_obra]);
+            foreach ($st_f->fetchAll(PDO::FETCH_ASSOC) as $cf) {
+                $desc_f = trim(($cf['fornecedor'] !== '' && $cf['fornecedor'] !== null ? $cf['fornecedor'] . ' · ' : '') . ($cf['numero_doc'] !== '' && $cf['numero_doc'] !== null ? $cf['numero_doc'] : 'Compra importada'));
+                $pdo->prepare("INSERT INTO obra_despesas (obra_id, tipo_despesa, data_despesa, descricao, quantidade, valor, origem, id_utilizador, id_compra) VALUES (?, 'Material', ?, ?, 0, ?, 'Compra', NULL, ?)")
+                    ->execute([$id_obra, $cf['data_doc'] ?: date('Y-m-d'), mb_substr($desc_f, 0, 255), (float)$cf['total_mercadoria'], (int)$cf['id']]);
+                $pdo->prepare("UPDATE compras SET id_despesa = ? WHERE id = ?")->execute([(int)$pdo->lastInsertId(), (int)$cf['id']]);
+                $compras_reparadas++;
+            }
+        }
+        if ($compras_reparadas) registrarLog($pdo, "Repôs $compras_reparadas despesa(s) de compras importadas (Obra #" . (int)$id_obra . ")", "Obras - Financeiro");
+    } catch (Exception $ex) { error_log('obra_compras.php (reparar despesas): ' . $ex->getMessage()); }
+}
+
 // ---------- ARTIGOS DO ORÇAMENTO ADJUDICADO (somados por designação + unidade) ----------
 // Linhas com vários artigos (composição) entram artigo a artigo. Tempo = minutos por unidade.
 function artigosOrcamento($pdo, $id_orc) {
@@ -380,6 +409,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$erro_tabelas) {
 if (!$mensagem && isset($_GET['artigo_criado'])) { $mensagem = "Artigo criado na tabela de preços e associado à linha da compra."; $tipo_mensagem = 'sucesso'; }
 if (!$mensagem && isset($_GET['gravado'])) { $mensagem = "Compra importada e lançada como despesa de Material da obra."; $tipo_mensagem = 'sucesso'; }
 if (!$mensagem && isset($_GET['anulado'])) { $mensagem = "Compra anulada: saiu do Resultado da Obra (os dados continuam guardados)."; $tipo_mensagem = 'sucesso'; }
+if (!$mensagem && $compras_reparadas) { $mensagem = "$compras_reparadas compra(s) não estavam no Resultado da Obra: já foram lançadas como despesa de Material (aparecem na Gestão e nas Despesas da Obra)."; $tipo_mensagem = 'sucesso'; }
 if ($erro_tabelas) { $mensagem = $erro_tabelas; $tipo_mensagem = 'erro'; }
 
 // ---------- DADOS DA PÁGINA ----------
