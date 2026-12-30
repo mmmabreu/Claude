@@ -22,7 +22,7 @@ function gerar_csrf_token() {
 
 // 3. MOTOR DE SEGURANÇA CSRF: Valida o token submetido
 function validar_csrf_token($token_submetido) {
-    if (empty($_SESSION['csrf_token']) || empty($token_submetido)) {
+    if (empty($_SESSION['csrf_token']) || empty($token_submetido) || !is_string($token_submetido)) {
         return false;
     }
     // Compara o token da sessão com o que veio do formulário

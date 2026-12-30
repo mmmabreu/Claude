@@ -4,13 +4,7 @@ require_once 'db.php';
 require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abrir / fechar)
 
 // REGRA DE OURO: Funções centralizadas
-if (file_exists('functions.php')) { 
-    require_once 'functions.php'; 
-} else { 
-    function registrarLog($pdo, $acao, $modulo) { return true; } 
-    function gerar_csrf_token() { return ''; }
-    function validar_csrf_token($t) { return true; }
-}
+require_once __DIR__ . '/functions.php';   // funções comuns (registo, CSRF, NIF, datas)
 
 if (!isset($_SESSION['user_id'])) { header("Location: index.php"); exit; }
 

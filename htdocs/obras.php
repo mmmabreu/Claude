@@ -16,14 +16,7 @@ if (!isset($_SESSION['user_id'])) {
     exit;
 }
 
-if (file_exists('functions.php')) {
-    require_once 'functions.php';
-}
-if (!function_exists('registrarLog')) { function registrarLog($pdo, $acao, $modulo) { return true; } }
-if (!function_exists('gerar_csrf_token')) {
-    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
-    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], $t); }
-}
+require_once __DIR__ . '/functions.php';   // funções comuns (registo, CSRF, NIF, datas)
 
 $perfil_user = $_SESSION['perfil'] ?? '';
 $user_id_atual = $_SESSION['user_id'];

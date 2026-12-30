@@ -3,12 +3,7 @@ session_start();
 require_once 'db.php';
 require_once 'agrupar_cliente_comum.php';   // listas agrupadas por cliente (abrir / fechar)
 
-if (file_exists('functions.php')) {
-    require_once 'functions.php';
-}
-if (!function_exists('registrarLog')) { function registrarLog($pdo, $acao, $modulo) { return true; } }
-if (!function_exists('gerar_csrf_token')) { function gerar_csrf_token() { return ''; } }
-if (!function_exists('validar_csrf_token')) { function validar_csrf_token($t) { return true; } }
+require_once __DIR__ . '/functions.php';   // funções comuns (registo, CSRF, NIF, datas)
 
 require_once 'termos_acessos_comum.php';
 

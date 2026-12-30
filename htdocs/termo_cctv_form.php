@@ -51,10 +51,6 @@ try {
     $pdo->exec("ALTER TABLE termos_cctv ADD COLUMN IF NOT EXISTS dominio_inicio DATE NULL");
 } catch(Exception $e) { error_log('termo_cctv_form.php (domínio): ' . $e->getMessage()); }
 
-if (!function_exists('gerar_csrf_token')) {
-    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
-    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
-}
 // REGRA DE OURO 6: numerador global — instalacaoNumeroProjeto() (instalacao_comum.php), reservado só ao gravar
 // NUNCA PERDER DADOS: cópia da ficha antes de a alterar
 function cctvArquivar($pdo, $id) {

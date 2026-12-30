@@ -47,10 +47,6 @@ try {
 instalacaoColunas($pdo);
 $obras_todas = instalacaoLista($pdo);
 
-if (!function_exists('gerar_csrf_token')) {
-    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
-    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
-}
 // NUNCA PERDER DADOS: cópia da ficha (com os equipamentos) antes de a alterar
 function intrusaoArquivar($pdo, $id) {
     $pdo->exec("CREATE TABLE IF NOT EXISTS termos_intrusao_arquivo (

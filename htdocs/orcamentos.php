@@ -12,15 +12,7 @@ require_once 'db.php';
 require_once 'numerador_comum.php';   // REGRA DE OURO 6: numerador global (uma só regra para todo o site)
 
 // Verificação do ficheiro de funções para o Log
-if (file_exists('functions.php')) {
-    require_once 'functions.php';
-} else {
-    function registrarLog($pdo, $acao, $modulo) { return true; }
-}
-if (!function_exists('gerar_csrf_token')) {
-    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
-    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
-}
+require_once __DIR__ . '/functions.php';   // funções comuns (registo, CSRF, NIF, datas)
 
 // Password de segurança (comparação segura)
 function orcPassOk($pdo, $pass) {

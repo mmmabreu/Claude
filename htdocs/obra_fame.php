@@ -18,8 +18,7 @@ require_once 'db.php';
 require_once 'obra_fame_comum.php';
 
 if (!isset($_SESSION['user_id'])) { header("Location: index.php"); exit; }
-if (file_exists('functions.php')) { require_once 'functions.php'; }
-if (!function_exists('registrarLog')) { function registrarLog($pdo, $acao, $modulo) { return true; } }
+require_once __DIR__ . '/functions.php';   // funções comuns (registo, CSRF, NIF, datas)
 
 if (!fameTemAcesso($pdo)) { header("Location: index.php?erro=sem_permissao"); exit; }
 

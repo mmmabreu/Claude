@@ -29,11 +29,7 @@ if (!$is_admin && !in_array('relatorios', $meus_acessos)) {
 $nome_completo = $_SESSION['nome'] ?? 'Utilizador';
 $primeiro_nome = explode(' ', trim($nome_completo))[0];
 
-if (file_exists('functions.php')) { 
-    require_once 'functions.php'; 
-} else { 
-    function registrarLog($pdo, $acao, $modulo) { return true; } 
-}
+require_once __DIR__ . '/functions.php';   // funções comuns (registo, CSRF, NIF, datas)
 
 $mensagem = '';
 $tipo_mensagem = '';

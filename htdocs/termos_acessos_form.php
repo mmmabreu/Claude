@@ -3,10 +3,7 @@ session_start();
 require_once 'db.php';
 require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
 
-if (file_exists('functions.php')) {
-    require_once 'functions.php';
-}
-if (!function_exists('registrarLog')) { function registrarLog($pdo, $acao, $modulo) { return true; } }
+require_once __DIR__ . '/functions.php';   // funções comuns (registo, CSRF, NIF, datas)
 
 require_once 'termos_acessos_comum.php';
 
