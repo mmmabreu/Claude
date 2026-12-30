@@ -14,6 +14,12 @@ if (file_exists('functions.php')) {
     function registrarLog($pdo, $acao, $modulo) { return true; } 
 }
 
+// REGRA DE OURO 7: token CSRF
+if (!function_exists('gerar_csrf_token')) {
+    function gerar_csrf_token() { if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); return $_SESSION['csrf_token']; }
+    function validar_csrf_token($t) { return !empty($_SESSION['csrf_token']) && !empty($t) && hash_equals($_SESSION['csrf_token'], (string)$t); }
+}
+
 $perfil_user = $_SESSION['perfil'] ?? '';
 $is_admin = in_array($perfil_user, ['admin', 'administrativo']);
 
@@ -35,14 +41,17 @@ $mensagem = '';
 $tipo_mensagem = '';
 
 if (isset($_GET['sucesso']) && $_GET['sucesso'] == 'apagado') {
-    $mensagem = "Cliente removido com sucesso.";
+    $mensagem = "Cliente removido da lista (a ficha fica guardada como inativa).";
     $tipo_mensagem = "sucesso";
 }
 
 // --- LÓGICA PARA APAGAR CLIENTE ---
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['btn_confirmar_apagar'])) {
     
-    if (!$is_admin) {
+    if (!validar_csrf_token($_POST['csrf_token'] ?? '')) {
+        $mensagem = "Sessão expirada. Recarregue a página e tente de novo.";
+        $tipo_mensagem = "erro";
+    } elseif (!$is_admin) {
         $mensagem = "Erro: Não tem permissão para apagar clientes.";
         $tipo_mensagem = "erro";
     } else {
@@ -53,7 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['btn_confirmar_apagar']
         $stmt_pass->execute();
         $pass_config = $stmt_pass->fetchColumn();
 
-        if ($pass_introduzida !== $pass_config || empty($pass_introduzida)) {
+        if (empty($pass_introduzida) || !hash_equals((string)$pass_config, (string)$pass_introduzida)) {
             $mensagem = "Password de segurança incorreta. Operação cancelada.";
             $tipo_mensagem = "erro";
         } else {
@@ -77,9 +86,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['btn_confirmar_apagar']
                 $tipo_mensagem = "erro";
             } else {
                 try {
-                    $stmt_del = $pdo->prepare("DELETE FROM clientes WHERE id = :id");
+                    // Nunca perder dados: o cliente não é apagado, fica inativo (sai da lista, a ficha continua guardada)
+                    $stmt_del = $pdo->prepare("UPDATE clientes SET ativo = 0 WHERE id = :id");
                     $stmt_del->execute(['id' => $id_cliente]);
-                    registrarLog($pdo, "Apagou cliente ID: $id_cliente", "Clientes");
+                    registrarLog($pdo, "Arquivou (desativou) cliente ID: $id_cliente", "Clientes");
                     header("Location: clientes.php?sucesso=apagado");
                     exit;
                 } catch (Exception $e) {
@@ -91,12 +101,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['btn_confirmar_apagar']
     }
 }
 
-// Buscar apenas os clientes ATIVOS, separados por tipo
-$stmt_obras = $pdo->query("SELECT * FROM clientes WHERE ativo = 1 AND tipo_cliente = 'Obra' ORDER BY id ASC");
-$clientes_obra = $stmt_obras->fetchAll(PDO::FETCH_ASSOC);
-
-$stmt_pontual = $pdo->query("SELECT * FROM clientes WHERE ativo = 1 AND tipo_cliente = 'Pontual' ORDER BY id ASC");
-$clientes_pontual = $stmt_pontual->fetchAll(PDO::FETCH_ASSOC);
+// Todos os clientes ATIVOS numa só lista, por ordem alfabética (o tipo aparece em cada linha)
+$clientes = $pdo->query("SELECT * FROM clientes WHERE ativo = 1")->fetchAll(PDO::FETCH_ASSOC);
+$coll = class_exists('Collator') ? new Collator('pt_PT') : null;
+$sem_acentos = function ($t) { $t = trim((string)$t); $x = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $t); return mb_strtolower($x !== false ? $x : $t); };
+usort($clientes, fn($a, $b) => $coll ? $coll->compare(trim((string)$a['nome']), trim((string)$b['nome'])) : strcmp($sem_acentos($a['nome']), $sem_acentos($b['nome'])));
+$n_obra = count(array_filter($clientes, fn($c) => ($c['tipo_cliente'] ?? '') === 'Obra'));
+$n_pontual = count(array_filter($clientes, fn($c) => ($c['tipo_cliente'] ?? '') === 'Pontual'));
 ?>
 <!DOCTYPE html>
 <html lang="pt-PT">
@@ -104,6 +115,9 @@ $clientes_pontual = $stmt_pontual->fetchAll(PDO::FETCH_ASSOC);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Clientes - Gestão MAB</title>
+    <?php /* REGRA DE OURO 8 */ ?>
+    <link rel="icon" type="image/png" href="/mab.png">
+    <link rel="apple-touch-icon" href="/mab.png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         body { font-family: system-ui, -apple-system, sans-serif; background-color: #f7f9fc; margin: 0; color: #333; padding-bottom: 50px; }
@@ -115,8 +129,8 @@ $clientes_pontual = $stmt_pontual->fetchAll(PDO::FETCH_ASSOC);
         .topbar-center { display: flex; align-items: center; gap: 20px; flex: 1;}
         .topbar-right { display: flex; align-items: center; gap: 30px; }
         
-        .btn-back { color: #576574; text-decoration: none; font-weight: 500; display: flex; align-items: center; gap: 6px; font-size: 15px;}
-        .btn-back:hover { color: #3498db; } 
+        .btn-back { width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 1px solid #e8ecf1; color: #576574; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-size: 16px; transition: 0.2s; }
+        .btn-back:hover { background: #eef2f6; color: #34495e; transform: translateX(-2px); }
         
         .user-menu { position: relative; display: inline-block;}
         .user-btn { background: none; border: none; font-size: 15px; font-weight: 600; color: #2c3e50; cursor: pointer; display: flex; align-items: center; gap: 8px; }
@@ -125,7 +139,8 @@ $clientes_pontual = $stmt_pontual->fetchAll(PDO::FETCH_ASSOC);
         .dropdown-content { display: none; position: absolute; right: 0; top: 100%; margin-top: 10px; background: #fff; min-width: 180px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); border-radius: 8px; overflow: hidden; border: 1px solid #f1f2f6; z-index:200;}
         .dropdown-content a { color: #576574; padding: 12px 20px; text-decoration: none; display: block; font-size: 14px; }
         .dropdown-content a:hover { background: #fdf2f2; color: #3498db; }
-        .user-menu:hover .dropdown-content { display: block; }
+        .user-menu.aberto .dropdown-content { display: block; }
+        @media (hover: hover) { .user-menu:hover .dropdown-content { display: block; } }
 
         .container { max-width: 1300px; margin: 30px auto; padding: 0 15px; }
         
@@ -140,15 +155,22 @@ $clientes_pontual = $stmt_pontual->fetchAll(PDO::FETCH_ASSOC);
         .alert-erro { background: #fdeded; color: #e74c3c; border: 1px solid #f9cccc; }
         .alert-sucesso { background: #ebf5fb; color: #3498db; border: 1px solid #d6eaf8; }
 
-        /* TABS (SEPARADORES) */
-        .tabs { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid #e1e5ea; padding-bottom: 0px; }
-        .tab-btn { background: transparent; color: #7f8c8d; font-weight: 700; font-size: 15px; padding: 12px 20px; border: none; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; transition: 0.2s; display: flex; align-items: center; gap: 8px; }
-        .tab-btn:hover { color: #2c3e50; }
-        .tab-btn.active { color: #3498db; border-bottom-color: #3498db; }
-
-        .tab-content { display: none; animation: fadeIn 0.3s ease; }
-        .tab-content.active { display: block; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        /* PESQUISA E FILTRO */
+        .barra { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 15px; }
+        .barra .pesq { flex: 1; min-width: 220px; position: relative; }
+        .barra .pesq i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #95a5a6; }
+        .barra input { width: 100%; padding: 12px 14px 12px 40px; border: 1px solid #dcdde1; border-radius: 8px; font-size: 14px; outline: none; font-family: inherit; }
+        .barra input:focus { border-color: #3498db; }
+        .chips { display: flex; gap: 6px; }
+        .chip { padding: 10px 14px; border: 1px solid #dcdde1; background: #fff; border-radius: 20px; font-size: 13px; font-weight: 600; color: #576574; cursor: pointer; font-family: inherit; }
+        .chip.ativo { background: #ebf5fb; border-color: #3498db; color: #3498db; }
+        .conta { font-size: 12px; color: #95a5a6; margin: -5px 0 12px; }
+        .tipo { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+        .tipo-obra { background: #fef5e7; color: #d35400; }
+        .tipo-pontual { background: #eafaf1; color: #1e8449; }
+        .tipo-outro { background: #f1f2f6; color: #7f8c8d; }
+        tr.linha-obra td:first-child { box-shadow: inset 4px 0 0 #e67e22; }
+        tr.linha-pontual td:first-child { box-shadow: inset 4px 0 0 #27ae60; }
 
         .card { background: #fff; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.03); border: 1px solid #e1e5ea; overflow: hidden; }
         
@@ -180,10 +202,11 @@ $clientes_pontual = $stmt_pontual->fetchAll(PDO::FETCH_ASSOC);
         @media (max-width: 768px) {
             .topbar { padding: 15px 20px; }
             .topbar-center { display: none; }
-            .btn-back-text { display: none; }
-            .tabs { flex-direction: column; gap: 5px; border-bottom: none; }
-            .tab-btn { border-radius: 8px; border-bottom: none; background: #f8f9fa; }
-            .tab-btn.active { background: #ebf5fb; color: #3498db; }
+            .chips { width: 100%; }
+            .chip { flex: 1; padding: 10px 6px; }
+            tr.linha-obra { border-left: 4px solid #e67e22; }
+            tr.linha-pontual { border-left: 4px solid #27ae60; }
+            tr.linha-obra td:first-child, tr.linha-pontual td:first-child { box-shadow: none; }
             .card { background: transparent; border: none; box-shadow: none; }
             table, thead, tbody, th, td, tr { display: block; }
             thead tr { position: absolute; top: -9999px; left: -9999px; }
@@ -201,7 +224,7 @@ $clientes_pontual = $stmt_pontual->fetchAll(PDO::FETCH_ASSOC);
         <div class="topbar-center">
             </div>
         <div class="topbar-right">
-            <a href="index.php" class="btn-back" title="Voltar"><i class="fa-solid fa-arrow-left"></i> <span class="btn-back-text">Voltar</span></a>
+            <a href="index.php" class="btn-back" title="Voltar" aria-label="Voltar"><i class="fa-solid fa-arrow-left"></i></a>
             <div class="user-menu">
                 <button class="user-btn">
                     <div class="user-avatar"><i class="fa-solid fa-user"></i></div>
@@ -221,7 +244,7 @@ $clientes_pontual = $stmt_pontual->fetchAll(PDO::FETCH_ASSOC);
 
     <div class="container">
         <?php if ($mensagem): ?>
-            <div class="alert alert-<?= $tipo_mensagem ?>"><?= $mensagem ?></div>
+            <div class="alert alert-<?= htmlspecialchars($tipo_mensagem) ?>"><?= htmlspecialchars($mensagem) ?></div>
         <?php endif; ?>
 
         <div class="page-header">
@@ -231,98 +254,64 @@ $clientes_pontual = $stmt_pontual->fetchAll(PDO::FETCH_ASSOC);
             <?php endif; ?>
         </div>
 
-        <div class="tabs">
-            <button class="tab-btn active" onclick="switchTab('obras', this)"><i class="fa-solid fa-helmet-safety"></i> Clientes de Obra</button>
-            <button class="tab-btn" onclick="switchTab('pontuais', this)"><i class="fa-solid fa-bolt"></i> Clientes Pontuais</button>
-        </div>
-
-        <div id="tab-obras" class="tab-content active">
-            <div class="card">
-                <table>
-                    <thead>
-                        <tr>
-                            <th width="10%">Nº</th>
-                            <th>Nome / Entidade</th>
-                            <th>NIF</th>
-                            <th>Contacto</th>
-                            <th width="15%">Ações</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if (count($clientes_obra) > 0): ?>
-                            <?php foreach ($clientes_obra as $c): ?>
-                                <tr>
-                                    <td data-label="Nº" style="color: #7f8c8d; font-weight: 600;"><?= $c['id'] ?></td>
-                                    <td data-label="Nome" style="font-weight: 700; color: #3498db;"><?= htmlspecialchars($c['nome']) ?></td>
-                                    <td data-label="NIF"><?= htmlspecialchars($c['nif'] ?: 'N/D') ?></td>
-                                    <td data-label="Contacto"><?= htmlspecialchars($c['telefone'] ?: '-') ?></td>
-                                    <td data-label="Ações">
-                                        <div class="acoes-coluna">
-                                            <a href="cliente_form.php?id=<?= $c['id'] ?>" class="btn-icon btn-edit" title="Editar Ficha"><i class="fa-solid fa-pen-to-square"></i></a>
-                                            
-                                            <?php if ($is_admin): ?>
-                                                <button type="button" class="btn-icon btn-del" title="Apagar" onclick="abrirModalApagar(<?= $c['id'] ?>, '<?= htmlspecialchars(addslashes($c['nome'])) ?>')"><i class="fa-solid fa-trash-can"></i></button>
-                                            <?php endif; ?>
-                                        </div>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        <?php else: ?>
-                            <tr><td colspan="5" style="text-align: center; padding: 40px; color:#7f8c8d;">Não existem Clientes de Obra ativos registados.</td></tr>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
+        <div class="barra">
+            <div class="pesq"><i class="fa-solid fa-magnifying-glass"></i><input type="search" id="pesquisa" placeholder="Pesquisar nome, NIF, telefone, email, localidade, nº…" autocomplete="off"></div>
+            <div class="chips">
+                <button type="button" class="chip ativo" data-tipo="">Todos (<?= count($clientes) ?>)</button>
+                <button type="button" class="chip" data-tipo="Obra"><i class="fa-solid fa-helmet-safety"></i> Obra (<?= $n_obra ?>)</button>
+                <button type="button" class="chip" data-tipo="Pontual"><i class="fa-solid fa-bolt"></i> Pontual (<?= $n_pontual ?>)</button>
             </div>
         </div>
+        <div class="conta" id="conta"></div>
 
-        <div id="tab-pontuais" class="tab-content">
-            <div class="card">
-                <table>
-                    <thead>
-                        <tr>
-                            <th width="10%">Nº</th>
-                            <th>Nome / Entidade</th>
-                            <th>NIF</th>
-                            <th>Contacto</th>
-                            <th width="15%">Ações</th>
+        <div class="card">
+            <table>
+                <thead>
+                    <tr>
+                        <th width="8%">Nº</th>
+                        <th>Nome / Entidade</th>
+                        <th width="11%">Tipo</th>
+                        <th>NIF</th>
+                        <th>Contacto</th>
+                        <th width="12%">Ações</th>
+                    </tr>
+                </thead>
+                <tbody id="lista">
+                    <?php foreach ($clientes as $c):
+                        $tipo = (string)($c['tipo_cliente'] ?? '');
+                        $cls = $tipo === 'Obra' ? 'obra' : ($tipo === 'Pontual' ? 'pontual' : 'outro');
+                        $pesq = implode(' ', [$c['id'], $c['nome'], $tipo, $c['nif'] ?? '', $c['telefone'] ?? '', $c['email'] ?? '', $c['cidade'] ?? '', $c['morada'] ?? '']);
+                    ?>
+                        <tr class="linha-<?= $cls ?>" data-tipo="<?= htmlspecialchars($tipo) ?>" data-pesq="<?= htmlspecialchars($pesq) ?>">
+                            <td data-label="Nº" style="color: #7f8c8d; font-weight: 600;"><?= (int)$c['id'] ?></td>
+                            <td data-label="Nome" style="font-weight: 700; color: #3498db;"><?= htmlspecialchars($c['nome']) ?></td>
+                            <td data-label="Tipo"><span class="tipo tipo-<?= $cls ?>"><?php if ($cls === 'obra'): ?><i class="fa-solid fa-helmet-safety"></i> Obra<?php elseif ($cls === 'pontual'): ?><i class="fa-solid fa-bolt"></i> Pontual<?php else: ?><?= htmlspecialchars($tipo ?: 'Sem tipo') ?><?php endif; ?></span></td>
+                            <td data-label="NIF"><?= htmlspecialchars(($c['nif'] ?? '') ?: 'N/D') ?></td>
+                            <td data-label="Contacto"><?= htmlspecialchars(($c['telefone'] ?? '') ?: '-') ?></td>
+                            <td data-label="Ações">
+                                <div class="acoes-coluna">
+                                    <a href="cliente_form.php?id=<?= (int)$c['id'] ?>" class="btn-icon btn-edit" title="Editar Ficha"><i class="fa-solid fa-pen-to-square"></i></a>
+                                    <?php if ($is_admin): ?>
+                                        <button type="button" class="btn-icon btn-del" title="Apagar" data-id="<?= (int)$c['id'] ?>" data-nome="<?= htmlspecialchars($c['nome']) ?>" onclick="abrirModalApagar(this.dataset.id, this.dataset.nome)"><i class="fa-solid fa-trash-can"></i></button>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
                         </tr>
-                    </thead>
-                    <tbody>
-                        <?php if (count($clientes_pontual) > 0): ?>
-                            <?php foreach ($clientes_pontual as $c): ?>
-                                <tr>
-                                    <td data-label="Nº" style="color: #7f8c8d; font-weight: 600;"><?= $c['id'] ?></td>
-                                    <td data-label="Nome" style="font-weight: 700; color: #3498db;"><?= htmlspecialchars($c['nome']) ?></td>
-                                    <td data-label="NIF"><?= htmlspecialchars($c['nif'] ?: 'N/D') ?></td>
-                                    <td data-label="Contacto"><?= htmlspecialchars($c['telefone'] ?: '-') ?></td>
-                                    <td data-label="Ações">
-                                        <div class="acoes-coluna">
-                                            <a href="cliente_form.php?id=<?= $c['id'] ?>" class="btn-icon btn-edit" title="Editar Ficha"><i class="fa-solid fa-pen-to-square"></i></a>
-                                            
-                                            <?php if ($is_admin): ?>
-                                                <button type="button" class="btn-icon btn-del" title="Apagar" onclick="abrirModalApagar(<?= $c['id'] ?>, '<?= htmlspecialchars(addslashes($c['nome'])) ?>')"><i class="fa-solid fa-trash-can"></i></button>
-                                            <?php endif; ?>
-                                        </div>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        <?php else: ?>
-                            <tr><td colspan="5" style="text-align: center; padding: 40px; color:#7f8c8d;">Não existem Clientes Pontuais ativos registados.</td></tr>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
-            </div>
+                    <?php endforeach; ?>
+                    <tr id="sem-resultados" style="display:none;"><td colspan="6" style="text-align: center; padding: 40px; color:#7f8c8d;">Nenhum cliente encontrado.</td></tr>
+                </tbody>
+            </table>
         </div>
-        
     </div>
 
     <?php if ($is_admin): ?>
     <div class="modal" id="modalApagar">
         <div class="modal-content">
             <h3><i class="fa-solid fa-triangle-exclamation"></i> Confirmar Eliminação</h3>
-            <p style="color:#2c3e50; font-size:14px; margin-bottom: 20px;">Deseja apagar definitivamente o cliente:<br><strong id="nome_cliente_modal" style="color:#3498db; font-size:16px;"></strong>?</p>
+            <p style="color:#2c3e50; font-size:14px; margin-bottom: 20px;">Deseja remover da lista o cliente:<br><strong id="nome_cliente_modal" style="color:#3498db; font-size:16px;"></strong>?<br><small style="color:#7f8c8d;">A ficha não é apagada: fica guardada como inativa.</small></p>
             <form method="POST">
                 <input type="hidden" name="id_cliente_apagar" id="id_cliente_apagar">
+                <?php /* REGRA DE OURO 7 */ ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(gerar_csrf_token()) ?>">
                 <input type="password" name="pass_seguranca" required placeholder="Password de Segurança">
                 <div class="modal-btns">
                     <button type="button" class="btn-cancel" onclick="fecharModais()">Cancelar</button>
@@ -334,15 +323,39 @@ $clientes_pontual = $stmt_pontual->fetchAll(PDO::FETCH_ASSOC);
     <?php endif; ?>
 
     <script>
-        function switchTab(tabId, btn) {
-            // Remove a classe active de todos os botões e conteúdos
-            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-            
-            // Adiciona a classe active ao botão clicado e ao conteúdo correspondente
-            btn.classList.add('active');
-            document.getElementById('tab-' + tabId).classList.add('active');
-        }
+        // Pesquisa (sem acentos, várias palavras) + filtro por tipo
+        (function () {
+            const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+            const inp = document.getElementById('pesquisa');
+            const linhas = [...document.querySelectorAll('#lista tr[data-pesq]')];
+            const conta = document.getElementById('conta'), vazio = document.getElementById('sem-resultados');
+            let tipo = '';
+            function filtrar() {
+                const termos = norm(inp.value).split(/\s+/).filter(Boolean);
+                let n = 0;
+                linhas.forEach(tr => {
+                    const ok = (!tipo || tr.dataset.tipo === tipo) && termos.every(t => norm(tr.dataset.pesq).includes(t));
+                    tr.style.display = ok ? '' : 'none'; if (ok) n++;
+                });
+                vazio.style.display = n ? 'none' : '';
+                conta.textContent = n + (n === 1 ? ' cliente' : ' clientes');
+            }
+            inp.addEventListener('input', filtrar);
+            document.querySelectorAll('.chip').forEach(ch => ch.addEventListener('click', () => {
+                document.querySelectorAll('.chip').forEach(c => c.classList.remove('ativo'));
+                ch.classList.add('ativo'); tipo = ch.dataset.tipo; filtrar();
+            }));
+            filtrar();
+        })();
+
+        // Menu do utilizador: em ecrãs táteis abre com toque
+        (function () {
+            const menu = document.querySelector('.user-menu');
+            const btn = menu ? menu.querySelector('.user-btn') : null;
+            if (!btn) return;
+            btn.addEventListener('click', function (e) { e.stopPropagation(); menu.classList.toggle('aberto'); });
+            document.addEventListener('click', function () { menu.classList.remove('aberto'); });
+        })();
 
         function abrirModalApagar(id, nome) {
             document.getElementById('id_cliente_apagar').value = id;
