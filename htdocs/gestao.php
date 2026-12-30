@@ -181,6 +181,77 @@ try {
     die("Não foi possível carregar as obras. Avise o administrador.");
 }
 
+// --- HISTORIAL DE OBRAS ENCERRADAS (só na página inicial, sem obra escolhida) ---
+// Totais calculados pelas mesmas regras da análise de cada obra (pontos 1 a 8 abaixo), mas de uma só vez para todas.
+$historico = [];
+if (!$obra_selecionada) {
+    try {
+        foreach ($obras_lista as $o_h) {
+            if (preg_match('/conclu|terminad|fechad|encerrad|cancel|anulad|arquiv/i', (string)$o_h['estado'])) {
+                $historico[(int)$o_h['id']] = $o_h + ['adjudicado' => null, 'autos' => null, 'despesas' => 0.0, 'ultimo' => null];
+            }
+        }
+        if ($historico) {
+            $ids_h = array_keys($historico);
+            $in_h = implode(',', array_fill(0, count($ids_h), '?'));
+            // 1. Orçamento adjudicado (obra.referencia_obra = orçamento.numero_orcamento; o mais recente)
+            $st = $pdo->prepare("SELECT o.id, (SELECT orc.valor_total_liquido FROM orcamentos orc WHERE orc.numero_orcamento = o.referencia_obra ORDER BY orc.id DESC LIMIT 1) AS v
+                                 FROM obras o WHERE o.id IN ($in_h) AND o.referencia_obra IS NOT NULL AND o.referencia_obra <> ''");
+            $st->execute($ids_h);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) if ($r['v'] !== null) $historico[(int)$r['id']]['adjudicado'] = (float)$r['v'];
+            // 1b. Valor acumulado do último auto de medição
+            $st = $pdo->prepare("SELECT a.id_obra, SUM((ai.qtd_anterior + ai.qtd_mes) * ai.preco_unitario) AS v
+                                 FROM autos a JOIN auto_itens ai ON ai.id_auto = a.id
+                                 WHERE a.id_obra IN ($in_h) AND a.id = (SELECT a2.id FROM autos a2 WHERE a2.id_obra = a.id_obra ORDER BY a2.numero_auto DESC, a2.versao_auto DESC LIMIT 1)
+                                 GROUP BY a.id_obra");
+            $st->execute($ids_h);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) if ($r['v'] !== null) $historico[(int)$r['id_obra']]['autos'] = (float)$r['v'];
+            // 2-4. Refeições + horas normais (horas × €/h do funcionário) + deslocações, dos relatórios
+            $st = $pdo->prepare("SELECT od.obra_id,
+                                        SUM(CASE WHEN od.tipo_despesa = 'Refeição' THEN od.valor
+                                                 WHEN od.tipo_despesa = 'Deslocação' THEN od.valor
+                                                 WHEN od.tipo_despesa = 'Mão de Obra' AND r.trabalho_extra = 0 THEN od.quantidade * COALESCE(u.valor_hora, 0)
+                                                 ELSE 0 END) AS v,
+                                        MAX(od.data_despesa) AS ultimo
+                                 FROM obra_despesas od
+                                 INNER JOIN relatorios_obra r ON od.id_relatorio = r.id
+                                 INNER JOIN utilizadores u ON r.colaborador_1 = u.id
+                                 WHERE od.obra_id IN ($in_h) AND od.origem = 'Relatório'
+                                 GROUP BY od.obra_id");
+            $st->execute($ids_h);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) { $historico[(int)$r['obra_id']]['despesas'] += (float)$r['v']; $historico[(int)$r['obra_id']]['ultimo'] = $r['ultimo']; }
+            // 6. Despesas manuais e compras
+            $st = $pdo->prepare("SELECT obra_id, SUM(valor) AS v, MAX(data_despesa) AS ultimo FROM obra_despesas WHERE obra_id IN ($in_h) AND origem IN ('Manual', 'Compra') GROUP BY obra_id");
+            $st->execute($ids_h);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $h = &$historico[(int)$r['obra_id']];
+                $h['despesas'] += (float)$r['v'];
+                if ($r['ultimo'] && (!$h['ultimo'] || $r['ultimo'] > $h['ultimo'])) $h['ultimo'] = $r['ultimo'];
+                unset($h);
+            }
+            // 7. Visitas / reuniões: km da obra × €/km + 1 hora × €/h de quem visitou
+            $st_pk = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave = 'preco_km' LIMIT 1"); $st_pk->execute();
+            $preco_km_h = (float)$st_pk->fetchColumn();
+            $st = $pdo->prepare("SELECT v.id_obra, COUNT(*) AS n, SUM(COALESCE(u.valor_hora, 0)) AS mo, MAX(o.km) AS km, MAX(v.data_visita) AS ultimo
+                                 FROM visitas v JOIN obras o ON o.id = v.id_obra LEFT JOIN utilizadores u ON v.colaborador_1 = u.id
+                                 WHERE v.id_obra IN ($in_h) GROUP BY v.id_obra");
+            $st->execute($ids_h);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $h = &$historico[(int)$r['id_obra']];
+                $h['despesas'] += (int)$r['n'] * (float)$r['km'] * $preco_km_h + (float)$r['mo'];
+                if ($r['ultimo'] && (!$h['ultimo'] || $r['ultimo'] > $h['ultimo'])) $h['ultimo'] = $r['ultimo'];
+                unset($h);
+            }
+            // Mais recentes primeiro (último registo); sem registos no fim
+            uasort($historico, fn($a, $b) => strcmp((string)$b['ultimo'], (string)$a['ultimo']) ?: ((int)$b['id'] <=> (int)$a['id']));
+        }
+    } catch (Exception $e) {
+        error_log('gestao.php (historial): ' . $e->getMessage());
+        $historico = [];
+        $erro_historico = true;
+    }
+}
+
 // Valores por defeito
 $mensagem_erro = null;
 
@@ -1198,6 +1269,115 @@ $mes_mapa_seguinte = date('Y-m', strtotime('+1 month', $timestamp_mes_mapa));
                 <h3>Selecione uma obra acima</h3>
                 <p>Escolha um projeto no menu para visualizar os dados financeiros da obra.</p>
             </div>
+        <?php endif; ?>
+
+        <?php if (!$obra_selecionada): ?>
+            <?php
+                $h_tot = ['adj' => 0, 'aut' => 0, 'desp' => 0, 'res' => 0];
+                foreach ($historico as $h) { $h_tot['adj'] += (float)$h['adjudicado']; $h_tot['aut'] += (float)$h['autos']; $h_tot['desp'] += $h['despesas']; if ($h['autos'] !== null) $h_tot['res'] += $h['autos'] - $h['despesas']; }
+            ?>
+            <div class="historial">
+                <h2><i class="fa-solid fa-box-archive"></i> Historial de obras encerradas <span class="h-n"><?= count($historico) ?></span></h2>
+                <?php if (!empty($erro_historico)): ?>
+                    <p class="h-vazio">Não foi possível carregar o historial. Avise o administrador.</p>
+                <?php elseif (!$historico): ?>
+                    <p class="h-vazio">Ainda não há obras encerradas (estado «Concluída»).</p>
+                <?php else: ?>
+                    <div class="barra-h">
+                        <div class="pesq"><i class="fa-solid fa-magnifying-glass"></i><input type="search" id="pesq_hist" placeholder="Pesquisar nº, cliente ou obra…" autocomplete="off"></div>
+                        <span class="conta-h" id="conta_hist"></span>
+                    </div>
+                    <div class="h-tabela">
+                    <table>
+                        <thead><tr>
+                            <th>Nº</th><th>Cliente</th><th>Obra</th><th>Último registo</th>
+                            <th class="num">Adjudicado</th><th class="num">Autos</th><th class="num">Despesas</th><th class="num">Resultado</th><th></th>
+                        </tr></thead>
+                        <tbody>
+                        <?php foreach ($historico as $h):
+                            $res = $h['autos'] !== null ? $h['autos'] - $h['despesas'] : null;
+                            $pesq = implode(' ', [$h['referencia_obra'], $h['nome_cliente'], $h['nome'], $h['estado']]);
+                        ?>
+                            <tr data-pesq="<?= htmlspecialchars($pesq) ?>" onclick="location.href='gestao.php?id_obra=<?= (int)$h['id'] ?>'">
+                                <td data-label="Nº"><span class="h-ref"><?= htmlspecialchars($h['referencia_obra'] ?: '—') ?></span></td>
+                                <td data-label="Cliente"><?= htmlspecialchars($h['nome_cliente'] ?: 'Sem cliente') ?></td>
+                                <td data-label="Obra"><strong><?= htmlspecialchars($h['nome']) ?></strong><?php if (!preg_match('/conclu/i', (string)$h['estado'])): ?> <small class="h-est"><?= htmlspecialchars($h['estado']) ?></small><?php endif; ?></td>
+                                <td data-label="Último registo"><?= $h['ultimo'] ? date('d/m/Y', strtotime($h['ultimo'])) : '—' ?></td>
+                                <td data-label="Adjudicado" class="num"><?= $h['adjudicado'] !== null ? formatNumberToPT($h['adjudicado']) . ' €' : '<span class="h-nd">—</span>' ?></td>
+                                <td data-label="Autos" class="num"><?= $h['autos'] !== null ? formatNumberToPT($h['autos']) . ' €' : '<span class="h-nd">—</span>' ?></td>
+                                <td data-label="Despesas" class="num" style="color:#c0392b;"><?= formatNumberToPT($h['despesas']) ?> €</td>
+                                <td data-label="Resultado" class="num"><?php if ($res === null): ?><span class="h-nd" title="Sem autos de medição">sem autos</span><?php else: ?><strong style="color:<?= $res >= 0 ? '#27ae60' : '#c0392b' ?>;"><?= formatNumberToPT($res) ?> €</strong><?php endif; ?></td>
+                                <td class="h-ir"><a href="gestao.php?id_obra=<?= (int)$h['id'] ?>" title="Abrir análise da obra"><i class="fa-solid fa-chevron-right"></i></a></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <tr id="hist_vazio" style="display:none;"><td colspan="9" class="h-vazio">Nenhuma obra encontrada.</td></tr>
+                        </tbody>
+                        <tfoot><tr>
+                            <td colspan="4" data-label="">Total (<?= count($historico) ?> obras)</td>
+                            <td class="num" data-label="Adjudicado"><?= formatNumberToPT($h_tot['adj']) ?> €</td>
+                            <td class="num" data-label="Autos"><?= formatNumberToPT($h_tot['aut']) ?> €</td>
+                            <td class="num" data-label="Despesas"><?= formatNumberToPT($h_tot['desp']) ?> €</td>
+                            <td class="num" data-label="Resultado"><strong style="color:<?= $h_tot['res'] >= 0 ? '#27ae60' : '#c0392b' ?>;"><?= formatNumberToPT($h_tot['res']) ?> €</strong></td>
+                            <td></td>
+                        </tr></tfoot>
+                    </table>
+                    </div>
+                    <p class="h-nota">Resultado = valor do último auto de medição − despesas (refeições, horas normais, deslocações, despesas manuais e visitas), como na análise de cada obra; o resultado total só soma as obras com autos. Toque numa obra para ver o detalhe.</p>
+                <?php endif; ?>
+            </div>
+            <style>
+                .historial { margin-top: 30px; background: #fff; border: 1px solid #e1e5ea; border-radius: 12px; padding: 20px; }
+                .historial h2 { margin: 0 0 15px; font-size: 16px; color: #2c3e50; display: flex; align-items: center; gap: 8px; }
+                .historial h2 i { color: #7f8c8d; }
+                .h-n { background: #f1f2f6; color: #576574; border-radius: 10px; padding: 2px 9px; font-size: 12px; }
+                .barra-h { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+                .barra-h .pesq { flex: 1; min-width: 220px; position: relative; }
+                .barra-h .pesq i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #95a5a6; }
+                .barra-h input { width: 100%; padding: 11px 14px 11px 40px; border: 1px solid #dcdde1; border-radius: 8px; font-size: 14px; outline: none; font-family: inherit; }
+                .conta-h { font-size: 12px; color: #95a5a6; }
+                .h-tabela { overflow-x: auto; }
+                .historial table { width: 100%; border-collapse: collapse; }
+                .historial th { text-align: left; font-size: 11px; text-transform: uppercase; color: #576574; background: #f8f9fa; padding: 10px 12px; border-bottom: 2px solid #e1e5ea; white-space: nowrap; }
+                .historial td { padding: 10px 12px; border-bottom: 1px solid #f1f2f6; font-size: 13px; color: #2c3e50; }
+                .historial tbody tr[data-pesq] { cursor: pointer; }
+                .historial tbody tr[data-pesq]:hover { background: #fafbfc; }
+                .historial .num { text-align: right; white-space: nowrap; }
+                .historial tfoot td { font-weight: 700; background: #f8f9fa; border-top: 2px solid #e1e5ea; }
+                .h-ref { background: #f1f2f6; border-radius: 6px; padding: 3px 8px; font-weight: 700; font-size: 12px; }
+                .h-est { color: #95a5a6; }
+                .h-nd { color: #bdc3c7; font-style: italic; }
+                .h-ir a { color: #95a5a6; }
+                .h-vazio { text-align: center; color: #7f8c8d; padding: 25px; margin: 0; }
+                .h-nota { font-size: 11px; color: #95a5a6; margin: 10px 0 0; }
+                @media (max-width: 768px) {
+                    .historial { padding: 14px; }
+                    .historial table, .historial tbody, .historial tfoot, .historial tr, .historial td { display: block; width: 100%; }
+                    .historial thead { display: none; }
+                    .historial tbody tr[data-pesq], .historial tfoot tr { border: 1px solid #e1e5ea; border-radius: 10px; margin-bottom: 10px; padding: 6px 0; }
+                    .historial td { border: none; padding: 5px 12px; display: flex; justify-content: space-between; gap: 10px; text-align: right; }
+                    .historial td::before { content: attr(data-label); font-size: 11px; font-weight: 700; color: #576574; text-transform: uppercase; text-align: left; }
+                    .historial td.h-ir { display: none; }
+                    .historial tfoot td:last-child { display: none; }
+                    .historial tfoot td:first-child { justify-content: flex-start; }
+                    #hist_vazio td { justify-content: center; }
+                    #hist_vazio td::before { content: none; }
+                }
+            </style>
+            <script>
+            (function () {
+                const inp = document.getElementById('pesq_hist'); if (!inp) return;
+                const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                const linhas = [...document.querySelectorAll('.historial tr[data-pesq]')];
+                const conta = document.getElementById('conta_hist'), vazio = document.getElementById('hist_vazio');
+                function filtrar() {
+                    const termos = norm(inp.value).split(/\s+/).filter(Boolean); let n = 0;
+                    linhas.forEach(tr => { const ok = termos.every(t => norm(tr.dataset.pesq).includes(t)); tr.style.display = ok ? '' : 'none'; if (ok) n++; });
+                    vazio.style.display = n ? 'none' : '';
+                    conta.textContent = n + (n === 1 ? ' obra' : ' obras');
+                }
+                inp.addEventListener('input', filtrar); filtrar();
+            })();
+            </script>
         <?php endif; ?>
 
     </div>
