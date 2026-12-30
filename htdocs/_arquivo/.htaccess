@@ -1,0 +1,7 @@
+# Arquivo de páginas e imagens antigas (NUNCA PERDER DADOS): fechado ao público.
+# As páginas estão guardadas como .txt para nunca serem executadas.
+Require all denied
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>

@@ -1,0 +1,7 @@
+Arquivo de páginas e imagens antigas que já não eram usadas no site (arquivadas em 30/12/2026).
+Nada foi apagado: para recuperar uma página, copiar o ficheiro .txt para a pasta principal e tirar o ".txt".
+
+- gestao_financeira_obras.php  → substituída pela Gestão Central (gestao.php)
+- dashboard.php                → página inicial antiga (substituída por index.php)
+- topbar.php                   → cabeçalho antigo (substituído por header.php)
+- min_mab.png, min_psp2.png    → imagens sem uso
