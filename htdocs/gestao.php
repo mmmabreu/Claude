@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/functions.php';   // funções comuns (NIF, datas, tabelas, CSRF, registo)
+require_once __DIR__ . '/relatorios_comum.php';   // custo/hora da mão de obra = ficha do utilizador
 session_start();
 require_once 'db.php';
 require_once 'obra_rotulo_comum.php';   // obras nas listas: nº | cliente | obra (com pesquisa)
@@ -22,6 +23,9 @@ if (!$is_admin) {
     header("Location: index.php?erro=sem_permissao");
     exit;
 }
+
+// Mão de obra dos relatórios ao CUSTO/HORA de cada utilizador (correção feita uma só vez; antigos arquivados)
+$mo_corrigidas = relatoriosCorrigirCustoHora($pdo);
 
 $nome_completo = $_SESSION['nome'] ?? 'Utilizador';
 $primeiro_nome = explode(' ', trim($nome_completo))[0];

@@ -13,6 +13,7 @@ require_once 'db.php';
 // Validação de sessão e permissões
 if (!isset($_SESSION['user_id'])) { header("Location: index.php"); exit; }
 require_once __DIR__ . '/functions.php';   // funções comuns (registo, CSRF, NIF, datas)
+require_once __DIR__ . '/relatorios_comum.php';   // custo/hora da mão de obra = ficha do utilizador
 
 // --- CORREÇÃO DE COLUNAS (Sem apagar dados!) ---
 try {
@@ -34,6 +35,9 @@ if (!$is_admin && !in_array('obras', $meus_acessos)) {
     header("Location: index.php?erro=sem_permissao");
     exit;
 }
+
+// Mão de obra dos relatórios ao CUSTO/HORA de cada utilizador (correção feita uma só vez; antigos arquivados)
+$mo_corrigidas = relatoriosCorrigirCustoHora($pdo);
 
 $nome_completo = $_SESSION['nome'] ?? 'Utilizador';
 $primeiro_nome = explode(' ', trim($nome_completo))[0];
@@ -196,7 +200,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['importar_relatorios']
             $c1 = $r['colaborador_1'];
             if ($c1) {
                 if ($qtd_h > 0) {
-                    $v1 = (float)($r['valor_hora'] > 0 ? $r['valor_hora'] : $r['u1_valor_hora']);
+                    $v1 = (float)$r['u1_valor_hora'];   // custo/hora da ficha do utilizador (não o preço de venda)
                     $handle_upsert($tipo_mo, $c1, $qtd_h, round($qtd_h * $v1, 2), $desc_mo);
                 }
                 $ref1 = (float)$r['custo_refeicao_1'];
