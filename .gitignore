@@ -4,5 +4,7 @@ htdocs/db.php
 htdocs/dados_estagios/*.json
 htdocs/manuais_ficheiros/*
 !htdocs/manuais_ficheiros/.htaccess
+htdocs/documentos_assinados/*
+!htdocs/documentos_assinados/.htaccess
 # PDFs soltos na raiz
 htdocs/*.pdf
